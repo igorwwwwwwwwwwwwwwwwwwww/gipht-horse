@@ -164,25 +164,29 @@ function git_read_object_offset_from_pack_idx($sha) {
         }
 
         // A table of 4-byte CRC32 values of the packed object data. This is new in v2 so compressed data can be copied directly from pack to pack during repacking without undetected data corruption.
-        // TODO: seek past this, 4*256
-        for ($i = 0; $i < $total_objects; $i++) {
-            // ignore for now
-            $crc = unpack('N', fread($file, 4))[1];
-        }
+        fseek($file, 4*$total_objects, SEEK_CUR);
 
         // A table of 4-byte offset values (in network byte order). These are usually 31-bit pack file offsets, but large offsets are encoded as an index into the next table with the msbit set.
         // TODO: seek directly to 4*obj
+        $offset_64_bit = false;
         for ($i = 0; $i < $total_objects; $i++) {
             $offset = unpack('N', fread($file, 4))[1];
-            if ($offset & (1<<31)) {
-                throw new \RuntimeException('64-bit offset not implemented');
-            }
             if ($i === $found) {
+                if ($offset & (1<<31)) {
+                    $offset_64_bit = $offset & ~(1<<31);
+                    continue;
+                }
                 return [true, basename($packfile_idx, '.idx'), $offset];
             }
         }
 
-        // A table of 8-byte offset entries (empty for pack files less than 2 GiB). Pack files are organized with heavily used objects toward the front, so most object references should not need to refer to this table.
+        if ($offset_64_bit) {
+            // A table of 8-byte offset entries (empty for pack files less than 2 GiB). Pack files are organized with heavily used objects toward the front, so most object references should not need to refer to this table.
+            seek($file, $offset_64_bit * 8, SEEK_CUR);
+            $offset = unpack('J', fread($file, 8))[1];
+            return [true, basename($packfile_idx, '.idx'), $offset];
+        }
+
         // The same trailer as a v1 pack file:
         // - A copy of the pack checksum at the end of corresponding packfile.
         // - Index checksum of all of the above.
