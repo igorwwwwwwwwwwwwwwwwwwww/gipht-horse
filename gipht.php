@@ -18,6 +18,18 @@ const OBJ_TYPE_NAME = [
     OBJ_REF_DELTA   => 'ref_delta',
 ];
 
+function git_dir() {
+    static $git_dir;
+    if ($git_dir === null) {
+        $git_dir = getenv('GIT_DIR') ? getenv('GIT_DIR') : '.git';
+    }
+    return $git_dir;
+}
+
+function git_dir_path($path) {
+    return git_dir() . '/' . $path;
+}
+
 // TODO: stream content, maybe use stream wrapper
 function git_read_object($sha) {
     [$found, $type, $length, $body] = git_read_object_data($sha);
@@ -82,7 +94,7 @@ function git_read_object($sha) {
 }
 
 function git_read_object_data($sha) {
-    $path = sprintf('.git/objects/%s/%s', substr($sha, 0, 2), substr($sha, 2));
+    $path = git_dir_path(sprintf('objects/%s/%s', substr($sha, 0, 2), substr($sha, 2)));
 
     if (!file_exists($path)) {
         return [false, null, null, null];
@@ -110,7 +122,7 @@ function git_read_object_data($sha) {
 // ➜  ~ echo 9f08 | xxd -r -p | xxd -b
 // ➜  ~ bitwise 0x9f08
 function git_read_object_offset_from_pack_idx($sha) {
-    foreach (glob('.git/objects/pack/*.idx') as $packfile_idx) {
+    foreach (glob(git_dir_path('objects/pack/*.idx')) as $packfile_idx) {
         $file = fopen($packfile_idx, 'r');
         $magic = fread($file, 4);
         if ("\377tOc" !== $magic) {
@@ -186,8 +198,7 @@ function git_read_object_data_from_pack($sha) {
         return [false, null, null, null];
     }
 
-    $packfile = ".git/objects/pack/$basename.pack";
-
+    $packfile = git_dir_path("objects/pack/$basename.pack");
     $file = fopen($packfile, 'r');
 
     [$type, $length, $body] = git_read_pack_object($file, $offset);
@@ -341,19 +352,19 @@ function git_read_pack_object($file, $offset) {
 function rev_parse($ref) {
     if ($ref === 'HEAD') {
         // TODO: check contents of HEAD to avoid infinite loop
-        $head = trim(file_get_contents('.git/HEAD'));
+        $head = trim(file_get_contents(git_dir_path('HEAD')));
         if (strpos($head, 'ref: ') === 0) {
             return rev_parse(substr($head, strlen('ref: ')));
         }
         return $head;
     }
 
-    if (file_exists(".git/$ref")) {
-        return trim(file_get_contents(".git/$ref"));
+    if (strpos($ref, 'refs/') === 0 && file_exists(git_dir_path($ref))) {
+        return trim(file_get_contents(git_dir_path($ref)));
     }
 
-    if (file_exists('.git/packed-refs')) {
-        $packed_refs = file_get_contents('.git/packed-refs');
+    if (file_exists(git_dir_path('packed-refs'))) {
+        $packed_refs = file_get_contents(git_dir_path('packed-refs'));
         foreach (explode("\n", trim($packed_refs)) as $line) {
             [$sha, $name] = explode(' ', $line, 2);
             if ($name === $ref) {
@@ -362,7 +373,7 @@ function rev_parse($ref) {
         }
     }
 
-    // TODO: try refs/, refs/heads/, refs/tags/
+    return null;
 }
 
 switch ($argv[1]) {
