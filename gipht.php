@@ -195,6 +195,54 @@ function git_read_object_data_from_pack($sha) {
     return [true, $type, $length, $body];
 }
 
+function apply_delta($file, $base_object_body) {
+    $result = '';
+
+    while ($b < strlen($buf)-1) {
+        $instruction = unpack('C', $buf[$b++])[1];
+
+        if (($instruction & 0x80) == 0) {
+            // data
+            $data_bytes = $instruction & 0x7f;
+            for ($i = 0; $i < $data_bytes; $i++) {
+                // if encoding causes issues here we can unpack and then re-pack at the end
+                $result .= $buf[$b++];
+            }
+        } else {
+            // copy
+            $present_bytes = $instruction & 0x7f;
+
+            $value = 0;
+            for ($i = 0; $i < 4; $i++) {
+                if (($present_bytes & 0x01) != 0) {
+                    $byte = unpack('C', $buf[$b++])[1];
+                    $value |= $byte << ($i * 8);
+                }
+                $present_bytes >>= 1;
+            }
+            $copy_offset = $value;
+
+            $value = 0;
+            for ($i = 0; $i < 3; $i++) {
+                if (($present_bytes & 0x01) != 0) {
+                    $byte = unpack('C', $buf[$b++])[1];
+                    $value |= $byte << ($i * 8);
+                }
+                $present_bytes >>= 1;
+            }
+            $copy_size = $value;
+
+            if ($copy_size === 0) {
+                $copy_size = 0x10000;
+            }
+
+            $result .= substr($base_object_body, $copy_offset, $copy_size);
+        }
+    }
+
+    return $result;
+}
+
 function git_read_pack_object($file, $offset) {
     fseek($file, $offset);
 
@@ -209,7 +257,7 @@ function git_read_pack_object($file, $offset) {
         $shift += 7;
     }
 
-    if ($type === 'ofs_delta' || $type === 'ref_delta') {
+    if ($type === 'ofs_delta') {
         $delta_offset = 0;
         while (true) {
             $byte = unpack('C', fread($file, 1))[1];
@@ -258,49 +306,23 @@ function git_read_pack_object($file, $offset) {
         }
         $result_size = $value;
 
-        $result = '';
+        $result = apply_delta($file, $base_object_body);
 
-        while ($b < strlen($buf)-1) {
-            $instruction = unpack('C', $buf[$b++])[1];
+        return [$base_object_type, strlen($result), $result];
+    }
 
-            if (($instruction & 0x80) == 0) {
-                // data
-                $data_bytes = $instruction & 0x7f;
-                for ($i = 0; $i < $data_bytes; $i++) {
-                    // if encoding causes issues here we can unpack and then re-pack at the end
-                    $result .= $buf[$b++];
-                }
-            } else {
-                // copy
-                $present_bytes = $instruction & 0x7f;
+    if ($type === 'ref_delta') {
+        $ref = bin2hex(fread($file, 20));
 
-                $value = 0;
-                for ($i = 0; $i < 4; $i++) {
-                    if (($present_bytes & 0x01) != 0) {
-                        $byte = unpack('C', $buf[$b++])[1];
-                        $value |= $byte << ($i * 8);
-                    }
-                    $present_bytes >>= 1;
-                }
-                $copy_offset = $value;
-
-                $value = 0;
-                for ($i = 0; $i < 3; $i++) {
-                    if (($present_bytes & 0x01) != 0) {
-                        $byte = unpack('C', $buf[$b++])[1];
-                        $value |= $byte << ($i * 8);
-                    }
-                    $present_bytes >>= 1;
-                }
-                $copy_size = $value;
-
-                if ($copy_size === 0) {
-                    $copy_size = 0x10000;
-                }
-
-                $result .= substr($base_object_body, $copy_offset, $copy_size);
-            }
+        [$found, $base_object_type, $base_object_length, $base_object_body] = git_read_object_data($ref);
+        if (!$found) {
+            [$found, $type, $length, $body] = git_read_object_data_from_pack($ref);
         }
+        if (!$found) {
+            throw new \RuntimeException("object not found: $sha");
+        }
+
+        $result = apply_delta($file, $base_object_body);
 
         return [$base_object_type, strlen($result), $result];
     }
