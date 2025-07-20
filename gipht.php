@@ -353,7 +353,141 @@ function git_read_pack_object($file, $offset) {
     return [$type, $length, $body];
 }
 
+function reftable_varint_decode($buf, $b) {
+    $byte = unpack('C', $buf[$b++])[1];
+    $val = $byte & 0x7f;
+    while ($byte & 0x80) {
+        $byte = unpack('C', $buf[$b++])[1];
+        $val = (($val + 1) << 7) | ($byte & 0x7f);
+    }
+    return [$val, $b];
+}
+
+// reftable
+// https://git-scm.com/docs/reftable
+function reftable_get($ref) {
+    foreach (glob(git_dir_path('reftable/*.ref')) as $filename) {
+        $file = fopen($filename, 'r');
+
+        // 'REFT'
+        // uint8( version_number = 1 )
+        // uint24( block_size )
+        // uint64( min_update_index )
+        // uint64( max_update_index )
+
+        $magic = fread($file, 4);
+        if ('REFT' !== $magic) {
+            throw new \RuntimeException("invalid reftable header for $filename");
+        }
+        $version = unpack('C', fread($file, 1))[1];
+        if (1 !== $version) {
+            // TODO: support version 2
+            throw new \RuntimeException("invalid reftable version for $filename");
+        }
+        $block_size = unpack('N', "\0" . fread($file, 3))[1];
+        $min_update_index = unpack('J', fread($file, 8))[1];
+        $max_update_index = unpack('J', fread($file, 8))[1];
+
+        $additional_block_offset = 24;
+
+        // block
+
+        // 'r'
+        // uint24( block_len )
+        // ref_record+
+        // uint24( restart_offset )+
+        // uint16( restart_count )
+        // padding?
+
+        $c = fread($file, 1);
+        if ($c !== 'r') {
+            throw new \RuntimeException("invalid reftable block in $filename");
+        }
+        $block_len = unpack('N', "\0" . fread($file, 3))[1];
+
+        // we just read 4 bytes, subtract those
+        // block len includes 24 byte header for first block
+        $block = fread($file, $block_len - 4 - $additional_block_offset);
+
+        $restart_count = unpack('n', substr($block, -2))[1];
+        // echo substr($block, -6, -2);
+        $records_end = $block_len - $additional_block_offset - 2 - 4*$restart_count;
+
+        // records
+
+        // varint( prefix_length )
+        // varint( (suffix_length << 3) | value_type )
+        // suffix
+        // varint( update_index_delta )
+        // value?
+
+        $prev = '';
+
+        $b = 0;
+        while ($b < $records_end) {
+            [$prefix_length, $b] = reftable_varint_decode($block, $b);
+            [$suffix_length_and_value_type, $b] = reftable_varint_decode($block, $b);
+            $suffix_length = $suffix_length_and_value_type >> 3;
+            $value_type = $suffix_length_and_value_type & 0b00000111;
+
+            $prefix = '';
+            if ($prefix_length > 0) {
+                $prefix = substr($prev, 0, $prefix_length);
+            }
+
+            // this_name = prior_name[0..prefix_length] + suffix
+            $name = $prefix . substr($block, $b, $suffix_length);
+            $b += $suffix_length;
+
+            [$update_index_delta, $b] = reftable_varint_decode($block, $b);
+            switch ($value_type) {
+                case 0x0:
+                    // 0x0: deletion; no value data (see transactions, below)
+                    break;
+                case 0x1:
+                    // 0x1: one object name; value of the ref
+                    $hash = bin2hex(substr($block, $b, 20));
+                    $b += 20; // one hash
+
+                    if ($name === $ref) {
+                        return $hash;
+                    }
+                    break;
+                case 0x2:
+                    // 0x2: two object names; value of the ref, peeled target
+                    $hash = bin2hex(substr($block, $b, 20));
+                    $b += 20; // two hashes
+
+                    $hash_peeled = bin2hex(substr($block, $b, 20));
+                    $b += 20;
+
+                    if ($name === $ref) {
+                        return $hash_peeled;
+                    }
+                    break;
+                case 0x3:
+                    // 0x3: symbolic reference: varint( target_len ) target
+                    [$target_len, $b] = reftable_varint_decode($block, $b);
+                    $target = substr($block, $b, $target_len);
+                    $b += $target_len;
+
+                    if ($name === $ref) {
+                        // TODO: implement this without re-opening the file
+                        return reftable_get($target);
+                    }
+                    break;
+            }
+
+            $prev = $name;
+        }
+    }
+}
+
 function rev_parse($ref) {
+    if (is_dir(git_dir_path('reftable'))) {
+        return reftable_get($ref);
+    }
+
     if ($ref === 'HEAD') {
         // TODO: check contents of HEAD to avoid infinite loop
         $head = trim(file_get_contents(git_dir_path('HEAD')));
