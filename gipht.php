@@ -30,6 +30,24 @@ function git_read_object($sha) {
         throw new \RuntimeException("object not found: $sha");
     }
 
+    if ($type === 'commit') {
+        [$headers_raw, $message] = explode("\n\n", $body, 2);
+
+        $headers = [];
+        foreach (explode("\n", $headers_raw) as $line) {
+            [$key, $val] = explode(' ', $line, 2);
+            $headers[$key] = $val;
+        }
+
+        return [
+            'type' => $type,
+            'length' => $length,
+            'headers' => $headers,
+            'message' => $message,
+            // 'title' => explode("\n", $message, 2)[0],
+        ];
+    }
+
     if ($type === 'tree') {
         $entries = [];
 
@@ -71,7 +89,7 @@ function git_read_object_data($sha) {
     }
 
     $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
-    $body = inflate_add(file_get_contents($path), $body);
+    $body = inflate_add($inflate, file_get_contents($path));
 
     $header = substr($body, 0, strpos($body, "\0"));
     $body = substr($body, strlen($header)+1);
@@ -93,8 +111,6 @@ function git_read_object_data($sha) {
 // ➜  ~ bitwise 0x9f08
 function git_read_object_offset_from_pack_idx($sha) {
     foreach (glob('.git/objects/pack/*.idx') as $packfile_idx) {
-        var_dump($packfile_idx);
-
         $file = fopen($packfile_idx, 'r');
         $magic = fread($file, 4);
         if ("\377tOc" !== $magic) {
@@ -121,7 +137,6 @@ function git_read_object_offset_from_pack_idx($sha) {
             for ($j = 0; $j < ($objects - $previous_objects); $j++) {
                 $hash = bin2hex(fread($file, 20));
                 if ($hash === $sha) {
-                    var_dump($hash, $sha);
                     $found = $objects-1;
                     break;
                 }
@@ -133,7 +148,6 @@ function git_read_object_offset_from_pack_idx($sha) {
 
         // your hash is in another packfile
         if ($found === null) {
-            var_dump('hash not found, continue');
             continue;
         }
 
@@ -176,6 +190,12 @@ function git_read_object_data_from_pack($sha) {
 
     $file = fopen($packfile, 'r');
 
+    [$type, $length, $body] = git_read_pack_object($file, $offset);
+
+    return [true, $type, $length, $body];
+}
+
+function git_read_pack_object($file, $offset) {
     fseek($file, $offset);
 
     $byte = unpack('C', fread($file, 1))[1];
@@ -190,23 +210,132 @@ function git_read_object_data_from_pack($sha) {
     }
 
     if ($type === 'ofs_delta' || $type === 'ref_delta') {
-        throw new \RuntimeException("unsupported object type $type");
+        $delta_offset = 0;
+        while (true) {
+            $byte = unpack('C', fread($file, 1))[1];
+            $delta_offset = ($delta_offset << 7) | ($byte & 0x7f);
+            if (($byte & 0x80) == 0) {
+                break;
+            }
+            $delta_offset++;
+        }
+
+        $base_offset = $offset - $delta_offset;
+
+        // backup offset since we will seek to delta, then restore
+        $current_offset = ftell($file);
+        [$base_object_type, $base_object_lenth, $base_object_body] = git_read_pack_object($file, $base_offset);
+        fseek($file, $current_offset);
+
+        $buf = '';
+        $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
+        while (inflate_get_status($inflate) != ZLIB_STREAM_END) {
+            $buf .= inflate_add($inflate, fread($file, 1));
+        }
+        $b = 0;
+
+        $value = 0;
+        $shift = 0;
+        while (true) {
+            $byte = unpack('C', $buf[$b++])[1];
+            $value |= ($byte & 0x7f) << $shift;
+            if (($byte & 0x80) == 0) {
+                break;
+            }
+            $shift += 7;
+        }
+        $base_size = $value;
+
+        $value = 0;
+        $shift = 0;
+        while (true) {
+            $byte = unpack('C', $buf[$b++])[1];
+            $value |= ($byte & 0x7f) << $shift;
+            if (($byte & 0x80) == 0) {
+                break;
+            }
+            $shift += 7;
+        }
+        $result_size = $value;
+
+        $result = '';
+
+        while ($b < strlen($buf)-1) {
+            $instruction = unpack('C', $buf[$b++])[1];
+
+            if (($instruction & 0x80) == 0) {
+                // data
+                $data_bytes = $instruction & 0x7f;
+                for ($i = 0; $i < $data_bytes; $i++) {
+                    // if encoding causes issues here we can unpack and then re-pack at the end
+                    $result .= $buf[$b++];
+                }
+            } else {
+                // copy
+                $present_bytes = $instruction & 0x7f;
+
+                $value = 0;
+                for ($i = 0; $i < 4; $i++) {
+                    if (($present_bytes & 0x01) != 0) {
+                        $byte = unpack('C', $buf[$b++])[1];
+                        $value |= $byte << ($i * 8);
+                    }
+                    $present_bytes >>= 1;
+                }
+                $copy_offset = $value;
+
+                $value = 0;
+                for ($i = 0; $i < 3; $i++) {
+                    if (($present_bytes & 0x01) != 0) {
+                        $byte = unpack('C', $buf[$b++])[1];
+                        $value |= $byte << ($i * 8);
+                    }
+                    $present_bytes >>= 1;
+                }
+                $copy_size = $value;
+
+                if ($copy_size === 0) {
+                    $copy_size = 0x10000;
+                }
+
+                $result .= substr($base_object_body, $copy_offset, $copy_size);
+            }
+        }
+
+        return [$base_object_type, strlen($result), $result];
     }
 
     $body = '';
     if ($length > 0) {
-        $body = fread($file, $length);
-
         $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
-        $body = inflate_add($inflate, $body);
+        while (inflate_get_status($inflate) != ZLIB_STREAM_END) {
+            $body .= inflate_add($inflate, fread($file, 1));
+        }
     }
 
-    return [true, $type, $length, $body];
+    return [$type, $length, $body];
 }
 
 switch ($argv[1]) {
     case 'cat-file': // -p
         $sha = $argv[2];
         var_dump(git_read_object($sha));
+        break;
+    case 'log': // TODO: -p
+        $head = trim(file_get_contents('.git/HEAD'));
+        if (strpos($head, 'ref: ') === 0) {
+            // TODO: validate this to avoid path traversal
+            $ref = substr($head, strlen('ref: '));
+            $head = trim(file_get_contents('.git/'.$ref));
+        }
+        $sha = $head;
+        while ($sha) {
+            $commit = git_read_object($sha);
+            var_dump($commit);
+            $sha = isset($commit['headers']['parent']) ? $commit['headers']['parent'] : null;
+        }
+        break;
+    default:
+        throw new \RuntimeException("unknown git subcommand: {$argv[1]}");
         break;
 }
