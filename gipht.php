@@ -338,23 +338,66 @@ function git_read_pack_object($file, $offset) {
     return [$type, $length, $body];
 }
 
+function rev_parse($ref) {
+    if ($ref === 'HEAD') {
+        // TODO: check contents of HEAD to avoid infinite loop
+        $head = trim(file_get_contents('.git/HEAD'));
+        if (strpos($head, 'ref: ') === 0) {
+            return rev_parse(substr($head, strlen('ref: ')));
+        }
+        return $head;
+    }
+
+    if (file_exists(".git/$ref")) {
+        return trim(file_get_contents(".git/$ref"));
+    }
+
+    if (file_exists('.git/packed-refs')) {
+        $packed_refs = file_get_contents('.git/packed-refs');
+        foreach (explode("\n", trim($packed_refs)) as $line) {
+            [$sha, $name] = explode(' ', $line, 2);
+            if ($name === $ref) {
+                return $sha;
+            }
+        }
+    }
+
+    // TODO: try refs/, refs/heads/, refs/tags/
+}
+
 switch ($argv[1]) {
     case 'cat-file': // -p
         $sha = $argv[2];
         var_dump(git_read_object($sha));
         break;
     case 'log': // TODO: -p
-        $head = trim(file_get_contents('.git/HEAD'));
-        if (strpos($head, 'ref: ') === 0) {
-            // TODO: validate this to avoid path traversal
-            $ref = substr($head, strlen('ref: '));
-            $head = trim(file_get_contents('.git/'.$ref));
-        }
-        $sha = $head;
+        $ref = isset($argv[2]) ? $argv[2] : 'HEAD';
+        $sha = rev_parse($ref);
         while ($sha) {
             $commit = git_read_object($sha);
+            echo "$sha\n";
             var_dump($commit);
             $sha = isset($commit['headers']['parent']) ? $commit['headers']['parent'] : null;
+        }
+        break;
+    case 'rev-parse':
+        $ref = $argv[2];
+        if (strpos($ref, 'heads/') === 0 || strpos($ref, 'tags/') === 0) {
+            $ref = "refs/$ref";
+        }
+
+        if (strpos($ref, 'refs/') === 0) {
+            $refs = [$ref];
+        } else {
+            $refs = ["refs/tags/$ref", "refs/heads/$ref", ];
+        }
+
+        foreach ($refs as $ref) {
+            $parsed = rev_parse($ref);
+            if ($parsed) {
+                echo $parsed . "\n";
+                break;
+            }
         }
         break;
     default:
