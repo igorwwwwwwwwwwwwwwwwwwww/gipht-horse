@@ -390,6 +390,8 @@ function reftable_get($ref) {
 
         $additional_block_offset = 24;
 
+        // TODO: loop over all blocks
+
         // block
 
         // 'r'
