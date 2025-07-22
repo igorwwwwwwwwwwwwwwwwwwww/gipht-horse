@@ -370,7 +370,7 @@ const REFTABLE_FOOTER_LENGTH = REFTABLE_HEADER_LENGTH + 8 + 8 + 8 + 8 + 8 + 4;
 // https://git-scm.com/docs/reftable
 function reftable_get($ref) {
     $tables = explode("\n", trim(file_get_contents(git_dir_path('reftable/tables.list'))));
-    foreach ($tables as $filename) {
+    foreach (array_reverse($tables) as $filename) {
         // reftable file format
 
         // first_block {
@@ -581,6 +581,11 @@ function reftable_read_ref_block($block, $block_len, $additional_block_offset, $
 }
 
 function rev_parse($ref) {
+    // TODO: read .git/config and check for:
+    //   core.repositoryformatversion == 1
+    //   extensions.refstorage == "reftable"
+    // https://git-scm.com/docs/repository-version
+    // https://git-scm.com/docs/git-config
     if (is_dir(git_dir_path('reftable'))) {
         return reftable_get($ref);
     }
