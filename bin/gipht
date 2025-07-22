@@ -1,0 +1,42 @@
+#!/usr/bin/env php
+<?php
+
+namespace gipht;
+
+require __DIR__.'/../core.php';
+require __DIR__.'/../pack.php';
+require __DIR__.'/../reftable.php';
+
+ini_set('log_errors', 1);
+ini_set('display_errors', 0);
+
+switch ($argv[1]) {
+    case 'cat-file': // -p
+        $sha = $argv[2];
+        var_dump(git_read_object($sha));
+        break;
+    case 'log': // TODO: -p
+        $ref = isset($argv[2]) ? $argv[2] : 'HEAD';
+        $sha = rev_parse_all($ref);
+        if (!$sha) {
+            throw new \RuntimeException("ref not found: $ref");
+        }
+        while ($sha) {
+            $commit = git_read_object($sha);
+            echo "$sha\n";
+            var_dump($commit);
+            $sha = isset($commit['headers']['parent']) ? $commit['headers']['parent'] : null;
+        }
+        break;
+    case 'rev-parse':
+        $ref = $argv[2];
+        $sha = rev_parse_all($ref);
+        if (!$sha) {
+            throw new \RuntimeException("ref not found: $ref");
+        }
+        echo $sha . "\n";
+        break;
+    default:
+        throw new \RuntimeException("unknown git subcommand: {$argv[1]}");
+        break;
+}
