@@ -638,6 +638,9 @@ function rev_parse_all($ref) {
     return rev_parse($ref) ?: rev_parse("refs/$ref") ?: rev_parse("refs/tags/$ref") ?: rev_parse("refs/heads/$ref");
 }
 
+ini_set('log_errors', 1);
+ini_set('display_errors', 0);
+
 switch ($argv[1]) {
     case 'cat-file': // -p
         $sha = $argv[2];
