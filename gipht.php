@@ -371,136 +371,148 @@ const REFTABLE_FOOTER_LENGTH = REFTABLE_HEADER_LENGTH + 8 + 8 + 8 + 8 + 8 + 4;
 function reftable_get($ref) {
     $tables = explode("\n", trim(file_get_contents(git_dir_path('reftable/tables.list'))));
     foreach (array_reverse($tables) as $filename) {
-        // reftable file format
-
-        // first_block {
-        //   header
-        //   first_ref_block
-        // }
-        // ref_block*
-        // ref_index*
-        // obj_block*
-        // obj_index*
-        // log_block*
-        // log_index*
-        // footer
-
-        $file = fopen(git_dir_path("reftable/$filename"), 'r');
-        $stat = fstat($file);
-
-        // 'REFT'
-        // uint8( version_number = 1 )
-        // uint24( block_size )
-        // uint64( min_update_index )
-        // uint64( max_update_index )
-
-        $magic = fread($file, 4);
-        if ('REFT' !== $magic) {
-            throw new \RuntimeException("invalid reftable header for $filename");
-        }
-        $version = unpack('C', fread($file, 1))[1];
-        if (1 !== $version) {
-            // TODO: support version 2
-            throw new \RuntimeException("invalid reftable version for $filename");
-        }
-        $block_size = unpack('N', "\0" . fread($file, 3))[1];
-        $min_update_index = unpack('J', fread($file, 8))[1];
-        $max_update_index = unpack('J', fread($file, 8))[1];
-
-        $prev_block_len = null;
-        $additional_block_offset = REFTABLE_HEADER_LENGTH;
-
-        // loop over all blocks
-
-        while (ftell($file) < ($stat['size'] - REFTABLE_FOOTER_LENGTH)) {
-            // block
-            $block_header = fread($file, 4);
-            $block_type = $block_header[0];
-
-            // check for padding from previous block
-            if ($block_size > 0 && $prev_block_len && $block_type == "\x00") {
-                fseek($file, $block_size-$block_len-4, SEEK_CUR);
-                $block_header = fread($file, 4);
-                $block_type = $block_header[0];
-            }
-
-            $block_len = unpack('N', $block_header)[1] & 0x0fff;
-
-            // we just read 4 bytes, subtract those
-            // block len includes 24 byte header for first block
-
-            switch ($block_type) {
-                case 'r':
-                    // ref block
-                    $block = fread($file, $block_len - 4 - $additional_block_offset);
-
-                    $sha = reftable_read_ref_block($block, $block_len, $additional_block_offset, $ref);
-                    if ($sha) {
-                        return $sha;
-                    }
-
-                    break;
-                case 'i':
-                    // index block (ref index, object index, log index)
-
-                    // 'i'
-                    // uint24( block_len )
-                    // index_record+
-                    // uint24( restart_offset )+
-                    // uint16( restart_count )
-                    // padding?
-
-                    // NOTE: in theory we could just continue to the next reftable file here
-                    //       since we are skipping everything after the ref blocks.
-
-                    $block = fread($file, $block_len - 4 - $additional_block_offset);
-
-                    // skip for now
-                    break;
-                case 'o':
-                    // object block
-
-                    // 'o'
-                    // uint24( block_len )
-                    // obj_record+
-                    // uint24( restart_offset )+
-                    // uint16( restart_count )
-                    // padding?
-
-                    $block = fread($file, $block_len - 4 - $additional_block_offset);
-
-                    // skip for now
-                    break;
-                case 'g':
-                    // log block
-
-                    // 'g'
-                    // uint24( block_len )
-                    // zlib_deflate {
-                    //   log_record+
-                    //   uint24( restart_offset )+
-                    //   uint16( restart_count )
-                    // }
-
-                    // skip for now
-
-                    $buf = '';
-                    $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
-                    while (inflate_get_status($inflate) != ZLIB_STREAM_END) {
-                        $buf .= inflate_add($inflate, fread($file, 1));
-                    }
-                    break;
-                default:
-                    throw new \RuntimeException("invalid reftable block type $block_type in $filename");
-            }
-
-            $prev_block_len = $block_len;
-            $additional_block_offset = 0;
+        [$found, $hash] = reftable_get_from_file($filename, $ref);
+        if ($found) {
+            return [true, $hash];
         }
     }
+
+    return [false, null];
 }
 
-function reftable_read_ref_block($block, $block_len, $additional_block_offset, $ref) {
+function reftable_get_from_file($filename, $ref) {
+    // reftable file format
+
+    // first_block {
+    //   header
+    //   first_ref_block
+    // }
+    // ref_block*
+    // ref_index*
+    // obj_block*
+    // obj_index*
+    // log_block*
+    // log_index*
+    // footer
+
+    $file = fopen(git_dir_path("reftable/$filename"), 'r');
+    $stat = fstat($file);
+
+    // 'REFT'
+    // uint8( version_number = 1 )
+    // uint24( block_size )
+    // uint64( min_update_index )
+    // uint64( max_update_index )
+
+    $magic = fread($file, 4);
+    if ('REFT' !== $magic) {
+        throw new \RuntimeException("invalid reftable header for $filename");
+    }
+    $version = unpack('C', fread($file, 1))[1];
+    if (1 !== $version) {
+        // TODO: support version 2
+        throw new \RuntimeException("invalid reftable version for $filename");
+    }
+    $block_size = unpack('N', "\0" . fread($file, 3))[1];
+    $min_update_index = unpack('J', fread($file, 8))[1];
+    $max_update_index = unpack('J', fread($file, 8))[1];
+
+    $prev_block_len = null;
+    $additional_block_offset = REFTABLE_HEADER_LENGTH;
+
+    // loop over all blocks
+
+    while (ftell($file) < ($stat['size'] - REFTABLE_FOOTER_LENGTH)) {
+        // block
+        $block_header = fread($file, 4);
+        $block_type = $block_header[0];
+
+        // check for padding from previous block
+        if ($block_size > 0 && $prev_block_len && $block_type == "\x00") {
+            fseek($file, $block_size-$block_len-4, SEEK_CUR);
+            $block_header = fread($file, 4);
+            $block_type = $block_header[0];
+        }
+
+        $block_len = unpack('N', $block_header)[1] & 0x0fff;
+
+        // we just read 4 bytes, subtract those
+        // block len includes 24 byte header for first block
+
+        switch ($block_type) {
+            case 'r':
+                // ref block
+                $block = fread($file, $block_len - 4 - $additional_block_offset);
+
+                [$found, $hash] = reftable_scan_ref_block($block, $block_len, $additional_block_offset, $ref);
+                if ($found) {
+                    return [true, $hash];
+                }
+
+                break;
+            case 'i':
+                // index block (ref index, object index, log index)
+
+                // 'i'
+                // uint24( block_len )
+                // index_record+
+                // uint24( restart_offset )+
+                // uint16( restart_count )
+                // padding?
+
+                // NOTE: we only care about ref blocks, so we just skip to the next reftable here.
+                // uncomment this to ensure the rest of the reftable can be scanned successfully
+                return;
+
+                $block = fread($file, $block_len - 4 - $additional_block_offset);
+
+                // skip for now
+                break;
+            case 'o':
+                // object block
+
+                // 'o'
+                // uint24( block_len )
+                // obj_record+
+                // uint24( restart_offset )+
+                // uint16( restart_count )
+                // padding?
+
+                $block = fread($file, $block_len - 4 - $additional_block_offset);
+
+                // skip for now
+                break;
+            case 'g':
+                // log block
+
+                // 'g'
+                // uint24( block_len )
+                // zlib_deflate {
+                //   log_record+
+                //   uint24( restart_offset )+
+                //   uint16( restart_count )
+                // }
+
+                // skip for now
+
+                $buf = '';
+                $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
+                while (inflate_get_status($inflate) != ZLIB_STREAM_END) {
+                    $buf .= inflate_add($inflate, fread($file, 1));
+                }
+                break;
+            default:
+                throw new \RuntimeException("invalid reftable block type $block_type in $filename");
+        }
+
+        $prev_block_len = $block_len;
+        $additional_block_offset = 0;
+    }
+
+    return [false, null];
+}
+
+function reftable_scan_ref_block($block, $block_len, $additional_block_offset, $ref) {
     // uint24( block_len )
     // ref_record+
     // uint24( restart_offset )+
@@ -508,7 +520,7 @@ function reftable_read_ref_block($block, $block_len, $additional_block_offset, $
     // padding?
 
     $restart_count = unpack('n', substr($block, -2))[1];
-    // echo substr($block, -6, -2);
+    // skip over restart offsets
     $records_end = $block_len - $additional_block_offset - 2 - 4*$restart_count;
 
     // records
@@ -541,6 +553,9 @@ function reftable_read_ref_block($block, $block_len, $additional_block_offset, $
         switch ($value_type) {
             case 0x0:
                 // 0x0: deletion; no value data (see transactions, below)
+                if ($name === $ref) {
+                    return [true, null];
+                }
                 break;
             case 0x1:
                 // 0x1: one object name; value of the ref
@@ -548,7 +563,7 @@ function reftable_read_ref_block($block, $block_len, $additional_block_offset, $
                 $b += 20; // one hash
 
                 if ($name === $ref) {
-                    return $hash;
+                    return [true, $hash];
                 }
                 break;
             case 0x2:
@@ -560,7 +575,7 @@ function reftable_read_ref_block($block, $block_len, $additional_block_offset, $
                 $b += 20;
 
                 if ($name === $ref) {
-                    return $hash_peeled;
+                    return [true, $hash_peeled];
                 }
                 break;
             case 0x3:
@@ -570,7 +585,6 @@ function reftable_read_ref_block($block, $block_len, $additional_block_offset, $
                 $b += $target_len;
 
                 if ($name === $ref) {
-                    // TODO: implement this without re-opening the file
                     return reftable_get($target);
                 }
                 break;
@@ -578,6 +592,8 @@ function reftable_read_ref_block($block, $block_len, $additional_block_offset, $
 
         $prev = $name;
     }
+
+    return [false, null];
 }
 
 function rev_parse($ref) {
@@ -587,7 +603,8 @@ function rev_parse($ref) {
     // https://git-scm.com/docs/repository-version
     // https://git-scm.com/docs/git-config
     if (is_dir(git_dir_path('reftable'))) {
-        return reftable_get($ref);
+        [$found, $hash] = reftable_get($ref);
+        return $hash;
     }
 
     if ($ref === 'HEAD') {
