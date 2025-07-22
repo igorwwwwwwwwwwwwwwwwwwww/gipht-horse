@@ -3,20 +3,23 @@
 
 namespace gipht;
 
+require __DIR__.'/../getopt.php';
 require __DIR__.'/../core.php';
 require __DIR__.'/../pack.php';
 require __DIR__.'/../reftable.php';
 
-ini_set('log_errors', 1);
-ini_set('display_errors', 0);
+[$args, $short, $long, $rest] = argv_opts(array_slice($argv, 1), [], [], true);
 
-switch ($argv[1]) {
+switch ($args[0]) {
     case 'cat-file': // -p
         $sha = $argv[2];
         var_dump(git_read_object($sha));
         break;
     case 'log': // TODO: -p
-        $ref = isset($argv[2]) ? $argv[2] : 'HEAD';
+        [$args, $short, $long] = argv_opts($rest, ['p' => OPT_FLAG], []);
+
+        $ref = array_shift($args) ?: 'HEAD';
+        $patch = isset($short['p']) ? $short['p'] : false;
         $sha = rev_parse_all($ref);
         if (!$sha) {
             throw new \RuntimeException("ref not found: $ref");
