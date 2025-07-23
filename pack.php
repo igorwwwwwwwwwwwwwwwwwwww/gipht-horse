@@ -106,6 +106,9 @@ function git_read_object_data_from_pack($sha) {
 function apply_delta($file, $base_object_body) {
     $result = '';
 
+    // TODO: read a larger buffer, write it into inflate, then use
+    //       inflate_get_read_len() to check how many bytes were consumed.
+
     $buf = '';
     $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
     while (inflate_get_status($inflate) != ZLIB_STREAM_END) {
