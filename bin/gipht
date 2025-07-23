@@ -40,6 +40,9 @@ switch ($cmd) {
         }
         $i = 0;
         while ($sha && $i++ < $limit) {
+            if ($i > 1) {
+                echo "\n";
+            }
             $commit = git_read_object($sha);
             echo sprintf("%s%s %s%s\n", ANSI_COLOR_YELLOW, $commit['type'], $sha, ANSI_COLOR_RESET);
             foreach ($commit['headers'] as $k => $v) {
@@ -59,9 +62,6 @@ switch ($cmd) {
                 }
             }
             $sha = $parent_sha;
-            if ($sha) {
-                echo "\n";
-            }
         }
         break;
     case 'rev-parse':

@@ -11,8 +11,6 @@ function diff_commits($commit_a, $commit_b) {
 function diff_trees($tree_a, $tree_b, $path_prefix = '') {
     $entries_by_name_a = [];
     if ($tree_a) {
-        // var_dump('tree_a');
-        // var_dump($tree_a);
         foreach ($tree_a['entries'] as $entry) {
             $entries_by_name_a[$entry['name']] = $entry;
         }
@@ -20,8 +18,6 @@ function diff_trees($tree_a, $tree_b, $path_prefix = '') {
 
     $entries_by_name_b = [];
     if ($tree_b) {
-        // var_dump('tree_b');
-        // var_dump($tree_b);
         foreach ($tree_b['entries'] as $entry) {
             $entries_by_name_b[$entry['name']] = $entry;
         }
@@ -112,34 +108,55 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
     $result = lcs_diff($table, $a, $b);
     $groups = lcs_group_result($result);
 
-    for ($i = max($start-$context, 0); $i < $start; $i++) {
-        $hunks[] = [' ', $lines_a[$i]];
-    }
+    // add prefix and suffix back
+    $groups = array_merge(
+        [[' ', array_slice($lines_a, 0, $start)]],
+        $groups,
+    );
+    $groups = array_merge(
+        $groups,
+        [[' ', array_slice($lines_a, $end_a)]],
+    );
 
-    $first = true;
-    foreach ($groups as [$op, $lines]) {
-        if ($first) {
-            $hunks[] = ['@', '...'];
-        }
+    $lineno_new = 1;
+    $lineno_old = 1;
+
+    foreach ($groups as $i => [$op, $lines]) {
+        $first = $i === 0;
+        $last = $i === sizeof($groups)-1;
         if ($op === '-' || $op === '+') {
+            if ($first) {
+                $hunks[] = ['@', "@ $lineno_new $lineno_old @@"];
+            }
             $hunks[] = [$op, implode("\n", $lines)];
         }
+
+        switch ($op) {
+            case '-':
+                $lineno_old += sizeof($lines);
+                break;
+            case '+':
+                $lineno_new += sizeof($lines);
+                break;
+            case ' ':
+                $lineno_new += sizeof($lines);
+                $lineno_old += sizeof($lines);
+                break;
+        }
+
         if ($op === ' ') {
-            if (sizeof($lines) > $context) {
-                if (!$first) {
-                    $hunks[] = [' ', implode("\n", array_slice($lines, 0, $context))];
-                }
-                $hunks[] = ['@', '...'];
+            if ($first) {
+                $hunks[] = ['@', "@ $lineno_new $lineno_old @@"];
                 $hunks[] = [' ', implode("\n", array_slice($lines, -$context))];
+            } else if (sizeof($lines) > $context) {
+                $hunks[] = [' ', implode("\n", array_slice($lines, 1, $context))];
+                if (!$last) {
+                    $hunks[] = ['@', "@ $lineno_new $lineno_old @@"];
+                }
             } else {
                 $hunks[] = [' ', implode("\n", $lines)];
             }
         }
-        $first = false;
-    }
-
-    for ($i = $end_a+1; $i < min($end_a + $context + 1, sizeof($lines_a)-1); $i++) {
-        $hunks[] = [' ', $lines_a[$i]];
     }
 
     return $hunks;
