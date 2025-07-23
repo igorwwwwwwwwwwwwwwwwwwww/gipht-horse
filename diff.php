@@ -108,7 +108,7 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
 
     $hunks = [];
 
-    for ($i = max($start-$context, 0); $i < $end_a; $i++) {
+    for ($i = max($start-$context, 0); $i < $start; $i++) {
         $hunks[] = [' ', $lines_a[$i]];
     }
     for ($i = $start; $i < $end_a; $i++) {
@@ -117,7 +117,7 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
     for ($i = $start; $i < $end_b; $i++) {
         $hunks[] = ['+', $lines_b[$i]];
     }
-    for ($i = $end_a; $i < min($end_a + $context, sizeof($lines_a)-1); $i++) {
+    for ($i = $end_a+1; $i < min($end_a + $context + 1, sizeof($lines_a)-1); $i++) {
         $hunks[] = [' ', $lines_a[$i]];
     }
 
