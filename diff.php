@@ -126,7 +126,7 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
         $last = $i === sizeof($groups)-1;
         if ($op === '-' || $op === '+') {
             if ($first) {
-                $hunks[] = ['@', "@ $lineno_new $lineno_old @@"];
+                $hunks[] = ['@', "@ -$lineno_new +$lineno_old @@"];
             }
             $hunks[] = [$op, implode("\n", $lines)];
         }
@@ -144,14 +144,18 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
                 break;
         }
 
+        $lineno_new_display = $lineno_new - $context;
+        $lineno_old_display = $lineno_old - $context;
+
         if ($op === ' ') {
             if ($first) {
-                $hunks[] = ['@', "@ $lineno_new $lineno_old @@"];
+                $hunks[] = ['@', "@ -$lineno_new_display +$lineno_old_display @@"];
                 $hunks[] = [' ', implode("\n", array_slice($lines, -$context))];
             } else if (sizeof($lines) > $context) {
                 $hunks[] = [' ', implode("\n", array_slice($lines, 1, $context))];
                 if (!$last) {
-                    $hunks[] = ['@', "@ $lineno_new $lineno_old @@"];
+                    $hunks[] = ['@', "@ -$lineno_new_display +$lineno_old_display @@"];
+                    $hunks[] = [' ', implode("\n", array_slice($lines, 1, $context))];
                 }
             } else {
                 $hunks[] = [' ', implode("\n", $lines)];
