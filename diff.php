@@ -78,16 +78,47 @@ function diff_objects($obj_a, $obj_b, $path_prefix = '') {
     return $diffs;
 }
 
-function diff_blobs($obj_a, $obj_b, $path_prefix = '') {
+function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
+    // TODO: implement proper diffing, including context
+    // https://en.wikipedia.org/wiki/Longest_common_subsequence#Code_for_the_dynamic_programming_solution
+
+    if (!$obj_a) {
+        return [['+', $obj_b['body']]];
+    }
+
+    if (!$obj_b) {
+        return [['-', $obj_a['body']]];
+    }
+
+    $lines_a = explode("\n", $obj_a['body']);
+    $lines_b = explode("\n", $obj_b['body']);
+
+    $i = 0;
+    while ($i < sizeof($lines_a) && $i < sizeof($lines_b) && $lines_a[$i] === $lines_b[$i]) {
+        $i++;
+    }
+    $start = $i;
+
+    $end_a = sizeof($lines_a)-1;
+    $end_b = sizeof($lines_b)-1;
+    while ($end_a > $start && $end_b > $start && $lines_a[$end_a] === $lines_b[$end_b]) {
+        $end_a--;
+        $end_b--;
+    }
+
     $hunks = [];
 
-    // TODO: implement proper diffing, including context
-
-    if ($obj_a) {
-        $hunks[] = ['-', $obj_a['body']];
+    for ($i = max($start-$context, 0); $i < $end_a; $i++) {
+        $hunks[] = [' ', $lines_a[$i]];
     }
-    if ($obj_b) {
-        $hunks[] = ['+', $obj_b['body']];
+    for ($i = $start; $i < $end_a; $i++) {
+        $hunks[] = ['-', $lines_a[$i]];
+    }
+    for ($i = $start; $i < $end_b; $i++) {
+        $hunks[] = ['+', $lines_b[$i]];
+    }
+    for ($i = $end_a; $i < min($end_a + $context, sizeof($lines_a)-1); $i++) {
+        $hunks[] = [' ', $lines_a[$i]];
     }
 
     return $hunks;
@@ -128,19 +159,25 @@ function render_diff($path, $diff) {
     $rendered = [];
 
     $path = ltrim($path, '/');
-
-    $rendered[] = $path;
+    $rendered[] = "diff --git a/$path b/$path";
+    $rendered[] = "index ...";
+    $rendered[] = "--- a/$path";
+    $rendered[] = "+++ b/$path";
+    // @@ -106,6 +106,9 @@ function git_read_object_data_from_pack($sha) {
 
     foreach ($diff as $hunk) {
         [$op, $body] = $hunk;
 
-        $lines = explode("\n", trim($body));
+        $lines = explode("\n", rtrim($body));
         $lines = array_map(fn ($line) => "$op$line", $lines);
         $body = implode("\n", $lines);
 
-        $rendered[] = sprintf('%s%s%s', OP_TO_ANSI_COLOR[$op], $body, ANSI_COLOR_RESET);
+        if (isset(OP_TO_ANSI_COLOR[$op])) {
+            $rendered[] = sprintf('%s%s%s', OP_TO_ANSI_COLOR[$op], $body, ANSI_COLOR_RESET);
+        } else {
+            $rendered[] = sprintf('%s', $body);
+        }
     }
-
 
     return implode("\n", $rendered);
 }
