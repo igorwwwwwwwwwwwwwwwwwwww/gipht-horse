@@ -79,8 +79,7 @@ function diff_objects($obj_a, $obj_b, $path_prefix = '') {
 }
 
 function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
-    // TODO: implement proper diffing, including context
-    // https://en.wikipedia.org/wiki/Longest_common_subsequence#Code_for_the_dynamic_programming_solution
+    // TODO: implement proper diffing
 
     if (!$obj_a) {
         return [['+', $obj_b['body']]];
@@ -111,10 +110,10 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
     for ($i = max($start-$context, 0); $i < $start; $i++) {
         $hunks[] = [' ', $lines_a[$i]];
     }
-    for ($i = $start; $i < $end_a; $i++) {
+    for ($i = $start; $i < $end_a+1; $i++) {
         $hunks[] = ['-', $lines_a[$i]];
     }
-    for ($i = $start; $i < $end_b; $i++) {
+    for ($i = $start; $i < $end_b+1; $i++) {
         $hunks[] = ['+', $lines_b[$i]];
     }
     for ($i = $end_a+1; $i < min($end_a + $context + 1, sizeof($lines_a)-1); $i++) {
