@@ -33,7 +33,7 @@ switch ($cmd) {
 
         $ref = array_shift($args) ?: 'HEAD';
         $patch = isset($short['p']) ? $short['p'] : false;
-        $limit = isset($short['n']) ? $short['n'] : false;
+        $limit = isset($short['n']) ? $short['n'] : INF;
         $sha = rev_parse_all($ref);
         if (!$sha) {
             throw new \RuntimeException("ref not found: $ref");
