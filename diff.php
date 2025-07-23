@@ -79,8 +79,6 @@ function diff_objects($obj_a, $obj_b, $path_prefix = '') {
 }
 
 function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
-    // TODO: implement proper diffing
-
     if (!$obj_a) {
         return [['+', $obj_b['body']]];
     }
@@ -107,20 +105,132 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
 
     $hunks = [];
 
+    $a = array_slice($lines_a, $start, $end_a-$start+1);
+    $b = array_slice($lines_b, $start, $end_b-$start+1);
+    $table = lcs_table($a, $b);
+
+    $result = lcs_diff($table, $a, $b);
+    $groups = lcs_group_result($result);
+
     for ($i = max($start-$context, 0); $i < $start; $i++) {
         $hunks[] = [' ', $lines_a[$i]];
     }
-    for ($i = $start; $i < $end_a+1; $i++) {
-        $hunks[] = ['-', $lines_a[$i]];
+
+    $first = true;
+    foreach ($groups as [$op, $lines]) {
+        if ($first) {
+            $hunks[] = ['@', '...'];
+        }
+        if ($op === '-' || $op === '+') {
+            $hunks[] = [$op, implode("\n", $lines)];
+        }
+        if ($op === ' ') {
+            if (sizeof($lines) > $context) {
+                if (!$first) {
+                    $hunks[] = [' ', implode("\n", array_slice($lines, 0, $context))];
+                }
+                $hunks[] = ['@', '...'];
+                $hunks[] = [' ', implode("\n", array_slice($lines, -$context))];
+            } else {
+                $hunks[] = [' ', implode("\n", $lines)];
+            }
+        }
+        $first = false;
     }
-    for ($i = $start; $i < $end_b+1; $i++) {
-        $hunks[] = ['+', $lines_b[$i]];
-    }
+
     for ($i = $end_a+1; $i < min($end_a + $context + 1, sizeof($lines_a)-1); $i++) {
         $hunks[] = [' ', $lines_a[$i]];
     }
 
     return $hunks;
+}
+
+// https://en.wikipedia.org/wiki/Longest_common_subsequence#Code_for_the_dynamic_programming_solution
+// https://github.com/bokuweb/lcs-diff-rs/blob/master/src/lib.rs#L17
+function lcs_table($old, $new) {
+    $new_len = sizeof($new);
+    $old_len = sizeof($old);
+    $table = array_fill(0, $new_len+1, array_fill(0, $old_len+1, 0));
+    for ($i = 0; $i < $new_len; $i++) {
+        $n = $new_len - $i - 1;
+        $table[$n][$old_len] = 0;
+        for ($j = 0; $j < $old_len; $j++) {
+            $o = $old_len - $j - 1;
+            if ($n == -1 || $o == -1) {
+                exit;
+            }
+            if ($new[$n] === $old[$o]) {
+                $table[$n][$o] = $table[$n+1][$o+1] + 1;
+            } else {
+                $table[$n][$o] = max($table[$n+1][$o], $table[$n][$o+1]);
+            }
+        }
+    }
+    return $table;
+}
+
+function lcs_diff($table, $old, $new) {
+    $result = [];
+    $new_len = sizeof($new);
+    $old_len = sizeof($old);
+
+    $o = 0;
+    $n = 0;
+
+    while (true) {
+        if ($n >= $new_len || $o >= $old_len) {
+            break;
+        }
+
+        if ($old[$o] === $new[$n]) {
+            $result[] = [' ', $new[$n]];
+            $n++;
+            $o++;
+        } else if ($table[$n+1][$o] > $table[$n][$o+1]) {
+            $result[] = ['+', $new[$n]];
+            $n++;
+        } else {
+            $result[] = ['-', $old[$o]];
+            $o++;
+        }
+    }
+
+    while ($n < $new_len) {
+        $result[] = ['+', $new[$n]];
+        $n++;
+    }
+
+    while ($o < $old_len) {
+        $result[] = ['-', $old[$o]];
+        $o++;
+    }
+
+    return $result;
+}
+
+function lcs_group_result($diff_result) {
+    $groups = [];
+
+    $group_op = null;
+    $group = [];
+    foreach ($diff_result as [$op, $line]) {
+        if (!$group) {
+            $group_op = $op;
+            $group = [$line];
+        } else if ($op === $group_op) {
+            $group[] = $line;
+        } else {
+            $groups[] = [$group_op, $group];
+            $group_op = $op;
+            $group = [$line];
+        }
+    }
+
+    if (sizeof($group) != 0) {
+        $groups[] = [$group_op, $group];
+    }
+
+    return $groups;
 }
 
 // take a blob or tree and return (recursively) flattened map of blobs
@@ -144,14 +254,16 @@ function diff_maybe_walk_tree($obj, $path_prefix) {
     }
 }
 
-const ANSI_COLOR_RED = "\033[31m";
-const ANSI_COLOR_GREEN = "\033[32m";
+const ANSI_COLOR_RED    = "\033[31m";
+const ANSI_COLOR_GREEN  = "\033[32m";
+const ANSI_COLOR_CYAN   = "\033[36m";
 const ANSI_COLOR_YELLOW = "\033[93m";
-const ANSI_COLOR_RESET = "\033[0m";
+const ANSI_COLOR_RESET  = "\033[0m";
 
 const OP_TO_ANSI_COLOR = [
     '-' => ANSI_COLOR_RED,
     '+' => ANSI_COLOR_GREEN,
+    '@' => ANSI_COLOR_CYAN,
 ];
 
 function render_diff($path, $diff) {
@@ -162,7 +274,6 @@ function render_diff($path, $diff) {
     $rendered[] = "index ...";
     $rendered[] = "--- a/$path";
     $rendered[] = "+++ b/$path";
-    // @@ -106,6 +106,9 @@ function git_read_object_data_from_pack($sha) {
 
     foreach ($diff as $hunk) {
         [$op, $body] = $hunk;
