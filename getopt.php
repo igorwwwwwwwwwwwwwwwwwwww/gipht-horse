@@ -3,8 +3,12 @@
 namespace gipht;
 
 // no support for optional value flags
+// TODO: change these to be type specific
 const OPT_REQUIRED  = 0;
 const OPT_FLAG      = 1;
+
+// TODO: compound short flags, e.g. -am 'commit msg'
+// TODO: enforce short flags to be single char
 
 function argv_opts($argv, $short_spec, $long_spec, $break_on_first_arg = false) {
     $args = [];

@@ -33,21 +33,23 @@ function git_read_object_offset_from_pack_idx($sha) {
         // TODO: seek and index directly into hex2bin($sha[0]) instead of looping over all 256 entries.
         $found = null;
 
+        $obj_idx = 0;
         // A table of sorted object names. These are packed together without offset values to reduce the cache footprint of the binary search for a specific object name.
         $previous_objects = 0;
-        for ($i = 0; $i < 256; $i++) {
-            $objects = $fan_out_table[$i];
+        foreach ($fan_out_table as $byte => $objects) {
             for ($j = 0; $j < ($objects - $previous_objects); $j++) {
                 $hash = bin2hex(fread($file, 20));
                 if ($hash === $sha) {
-                    $found = $objects-1;
-                    break;
+                    $found = $obj_idx;
+                    // we cannot break here because we must consume the whole table
+                    // otherwise, we would have to seek to the end of the table
                 }
+                $obj_idx++;
             }
             $previous_objects = $objects;
         }
-        // $total_objects = $objects;
-        $total_objects = $fan_out_table[255];
+        $total_objects = $objects;
+        // $total_objects = $fan_out_table[255];
 
         // your hash is in another packfile
         if ($found === null) {
@@ -103,6 +105,37 @@ function git_read_object_data_from_pack($sha) {
 
 function apply_delta($file, $base_object_body) {
     $result = '';
+
+    $buf = '';
+    $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
+    while (inflate_get_status($inflate) != ZLIB_STREAM_END) {
+        $buf .= inflate_add($inflate, fread($file, 1));
+    }
+    $b = 0;
+
+    $value = 0;
+    $shift = 0;
+    while (true) {
+        $byte = unpack('C', $buf[$b++])[1];
+        $value |= ($byte & 0x7f) << $shift;
+        if (($byte & 0x80) == 0) {
+            break;
+        }
+        $shift += 7;
+    }
+    $base_size = $value;
+
+    $value = 0;
+    $shift = 0;
+    while (true) {
+        $byte = unpack('C', $buf[$b++])[1];
+        $value |= ($byte & 0x7f) << $shift;
+        if (($byte & 0x80) == 0) {
+            break;
+        }
+        $shift += 7;
+    }
+    $result_size = $value;
 
     while ($b < strlen($buf)-1) {
         $instruction = unpack('C', $buf[$b++])[1];
@@ -180,37 +213,6 @@ function git_read_pack_object($file, $offset) {
         $current_offset = ftell($file);
         [$base_object_type, $base_object_lenth, $base_object_body] = git_read_pack_object($file, $base_offset);
         fseek($file, $current_offset);
-
-        $buf = '';
-        $inflate = inflate_init(ZLIB_ENCODING_DEFLATE);
-        while (inflate_get_status($inflate) != ZLIB_STREAM_END) {
-            $buf .= inflate_add($inflate, fread($file, 1));
-        }
-        $b = 0;
-
-        $value = 0;
-        $shift = 0;
-        while (true) {
-            $byte = unpack('C', $buf[$b++])[1];
-            $value |= ($byte & 0x7f) << $shift;
-            if (($byte & 0x80) == 0) {
-                break;
-            }
-            $shift += 7;
-        }
-        $base_size = $value;
-
-        $value = 0;
-        $shift = 0;
-        while (true) {
-            $byte = unpack('C', $buf[$b++])[1];
-            $value |= ($byte & 0x7f) << $shift;
-            if (($byte & 0x80) == 0) {
-                break;
-            }
-            $shift += 7;
-        }
-        $result_size = $value;
 
         $result = apply_delta($file, $base_object_body);
 

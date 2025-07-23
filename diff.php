@@ -1,0 +1,146 @@
+<?php
+
+namespace gipht;
+
+function diff_commits($commit_a, $commit_b) {
+    $tree_a = $commit_a ? git_read_object($commit_a['headers']['tree']) : null;
+    $tree_b = $commit_b ? git_read_object($commit_b['headers']['tree']) : null;
+    return diff_trees($tree_a, $tree_b);
+}
+
+function diff_trees($tree_a, $tree_b, $path_prefix = '') {
+    $entries_by_name_a = [];
+    if ($tree_a) {
+        // var_dump('tree_a');
+        // var_dump($tree_a);
+        foreach ($tree_a['entries'] as $entry) {
+            $entries_by_name_a[$entry['name']] = $entry;
+        }
+    }
+
+    $entries_by_name_b = [];
+    if ($tree_b) {
+        // var_dump('tree_b');
+        // var_dump($tree_b);
+        foreach ($tree_b['entries'] as $entry) {
+            $entries_by_name_b[$entry['name']] = $entry;
+        }
+    }
+
+    $diffs = [];
+
+    $names = array_unique(array_merge(array_keys($entries_by_name_a), array_keys($entries_by_name_b)));
+    sort($names);
+    foreach ($names as $name) {
+        $obj_a = isset($entries_by_name_a[$name]) ? git_read_object($entries_by_name_a[$name]['sha']) : null;
+        $obj_b = isset($entries_by_name_b[$name]) ? git_read_object($entries_by_name_b[$name]['sha']) : null;
+
+        $diffs += diff_objects($obj_a, $obj_b, $path_prefix . '/' . $name);
+    }
+
+    return $diffs;
+}
+
+function diff_objects($obj_a, $obj_b, $path_prefix = '') {
+    $diffs = [];
+
+    if (!$obj_a) {
+        // new file or directory
+        foreach (diff_maybe_walk_tree($obj_b, $path_prefix) as $path => $blob) {
+            $diffs[$path] = diff_blobs(null, $blob, $path);
+        }
+    } else if (!$obj_b) {
+        // deleted file or directory
+        foreach (diff_maybe_walk_tree($obj_a, $path_prefix) as $path => $blob) {
+            $diffs[$path] = diff_blobs($blob, null, $path);
+        }
+    } else if ($obj_a['type'] !== $obj_b['type']) {
+        // tree replaced with blob OR blob replaced with tree
+        foreach (diff_maybe_walk_tree($obj_a, $path_prefix) as $path => $blob) {
+            $diffs[$path] = diff_blobs($blob, null, $path);
+        }
+        foreach (diff_maybe_walk_tree($obj_b, $path_prefix) as $path => $blob) {
+            $diffs[$path] = diff_blobs(null, $blob, $path);
+        }
+    } else if ($obj_a !== $obj_b) {
+        // entries have the same type, contents differ
+        if ($obj_a['type'] === 'blob') {
+            // compare blobs
+            $diffs[$path_prefix] = diff_blobs($obj_a, $obj_b, $path_prefix);
+        } else {
+            // compare trees
+            $diffs += diff_trees($obj_a, $obj_b, $path_prefix);
+        }
+    } else {
+        // entries are the same
+    }
+
+    return $diffs;
+}
+
+function diff_blobs($obj_a, $obj_b, $path_prefix = '') {
+    $hunks = [];
+
+    // TODO: implement proper diffing, including context
+
+    if ($obj_a) {
+        $hunks[] = ['-', $obj_a['body']];
+    }
+    if ($obj_b) {
+        $hunks[] = ['+', $obj_b['body']];
+    }
+
+    return $hunks;
+}
+
+// take a blob or tree and return (recursively) flattened map of blobs
+function diff_maybe_walk_tree($obj, $path_prefix) {
+    switch ($obj['type']) {
+        case 'blob':
+            return [$path_prefix => $obj];
+        case 'tree':
+            $blob_map = [];
+            foreach ($obj['entries'] as $entry) {
+                $nested = git_read_object($entry['sha']);
+                if ($nested['type'] === 'blob') {
+                    $blob_map[$path_prefix . '/' . $entry['name']] = $nested;
+                } else {
+                    $blob_map += diff_maybe_walk_tree($nested, $path_prefix . '/', $entry['name']);
+                }
+            }
+            return $blob_map;
+        default:
+            throw new \InvalidArgumentException("invalid object type {$obj['type']}, must be blob or tree");
+    }
+}
+
+const ANSI_COLOR_RED = "\033[31m";
+const ANSI_COLOR_GREEN = "\033[32m";
+const ANSI_COLOR_YELLOW = "\033[93m";
+const ANSI_COLOR_RESET = "\033[0m";
+
+const OP_TO_ANSI_COLOR = [
+    '-' => ANSI_COLOR_RED,
+    '+' => ANSI_COLOR_GREEN,
+];
+
+function render_diff($path, $diff) {
+    $rendered = [];
+
+    $path = ltrim($path, '/');
+
+    $rendered[] = $path;
+
+    foreach ($diff as $hunk) {
+        [$op, $body] = $hunk;
+
+        $lines = explode("\n", trim($body));
+        $lines = array_map(fn ($line) => "$op$line", $lines);
+        $body = implode("\n", $lines);
+
+        $rendered[] = sprintf('%s%s%s', OP_TO_ANSI_COLOR[$op], $body, ANSI_COLOR_RESET);
+    }
+
+
+    return implode("\n", $rendered);
+}

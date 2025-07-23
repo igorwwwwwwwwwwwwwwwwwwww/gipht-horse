@@ -18,6 +18,9 @@ const OBJ_TYPE_NAME = [
     OBJ_REF_DELTA   => 'ref_delta',
 ];
 
+const FILE_MODE_TREE = '40000';
+const FILE_MODE_BLOB = '100644';
+
 function git_dir() {
     static $git_dir;
     if ($git_dir === null) {
@@ -69,8 +72,8 @@ function git_read_object($sha) {
 
             [$mode, $name] = explode(' ', $stat);
 
-            $entry_sha = bin2hex(substr($body, 0, 40));
-            $body = substr($body, 40);
+            $entry_sha = bin2hex(substr($body, 0, 20));
+            $body = substr($body, 20);
 
             $entries[] = ['mode' => $mode, 'name' => $name, 'sha' => $entry_sha];
         }
@@ -112,6 +115,11 @@ function git_read_object_data($sha) {
 }
 
 function rev_parse($ref) {
+    // TODO: support short SHA, extend it
+    if (preg_match('#[0-9a-f]{40}#', $ref)) {
+        return $ref;
+    }
+
     // TODO: read .git/config and check for:
     //   core.repositoryformatversion == 1
     //   extensions.refstorage == "reftable"

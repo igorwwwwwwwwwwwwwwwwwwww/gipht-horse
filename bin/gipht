@@ -7,32 +7,67 @@ require __DIR__.'/../getopt.php';
 require __DIR__.'/../core.php';
 require __DIR__.'/../pack.php';
 require __DIR__.'/../reftable.php';
+require __DIR__.'/../diff.php';
 
 [$args, $short, $long, $rest] = argv_opts(array_slice($argv, 1), [], [], true);
 
-switch ($args[0]) {
-    case 'cat-file': // -p
-        $sha = $argv[2];
-        var_dump(git_read_object($sha));
-        break;
-    case 'log': // TODO: -p
+$cmd = array_shift($args);
+
+switch ($cmd) {
+    case 'cat-file':
         [$args, $short, $long] = argv_opts($rest, ['p' => OPT_FLAG], []);
 
-        $ref = array_shift($args) ?: 'HEAD';
+        $ref = array_shift($args);
         $patch = isset($short['p']) ? $short['p'] : false;
         $sha = rev_parse_all($ref);
         if (!$sha) {
             throw new \RuntimeException("ref not found: $ref");
         }
-        while ($sha) {
+        if (!$patch) {
+            throw new \InvalidArgumentException("cat-file requires -p flag");
+        }
+        var_dump(git_read_object($sha));
+        break;
+    case 'log':
+        [$args, $short, $long] = argv_opts($rest, ['p' => OPT_FLAG, 'n' => OPT_REQUIRED], []);
+
+        $ref = array_shift($args) ?: 'HEAD';
+        $patch = isset($short['p']) ? $short['p'] : false;
+        $limit = isset($short['n']) ? $short['n'] : false;
+        $sha = rev_parse_all($ref);
+        if (!$sha) {
+            throw new \RuntimeException("ref not found: $ref");
+        }
+        $i = 0;
+        while ($sha && $i++ < $limit) {
             $commit = git_read_object($sha);
-            echo "$sha\n";
-            var_dump($commit);
-            $sha = isset($commit['headers']['parent']) ? $commit['headers']['parent'] : null;
+            echo sprintf("%s%s %s%s\n", ANSI_COLOR_YELLOW, $commit['type'], $sha, ANSI_COLOR_RESET);
+            foreach ($commit['headers'] as $k => $v) {
+                echo sprintf("%s: %s\n", $k, $v);
+            }
+            // TODO: indent after newlines, display whole message
+            echo sprintf("\n    %s\n\n", trim($commit['message']));
+            $parent_sha = isset($commit['headers']['parent']) ? $commit['headers']['parent'] : null;
+            if ($patch) {
+                $parent_commit = null;
+                if ($parent_sha) {
+                    $parent_commit = git_read_object($parent_sha);
+                }
+                $diffs = diff_commits($parent_commit, $commit);
+                foreach ($diffs as $path => $diff) {
+                    echo render_diff($path, $diff)."\n";
+                }
+            }
+            $sha = $parent_sha;
+            if ($sha) {
+                echo "\n";
+            }
         }
         break;
     case 'rev-parse':
-        $ref = $argv[2];
+        [$args, $short, $long] = argv_opts($rest, [], []);
+
+        $ref = array_shift($args);
         $sha = rev_parse_all($ref);
         if (!$sha) {
             throw new \RuntimeException("ref not found: $ref");
