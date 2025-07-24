@@ -158,7 +158,7 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
                     $hunks[] = [' ', implode("\n", array_slice($lines, -$context))];
                 }
             } else {
-                $hunks[] = [' ', implode("\n", $lines)];
+                $hunks[] = [' ', implode("\n", array_slice($lines, 0, $context))];
             }
         }
     }
