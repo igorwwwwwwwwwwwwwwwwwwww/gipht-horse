@@ -195,3 +195,7 @@ function rev_parse_all($ref) {
     // TODO: check if object exists
     return rev_parse($ref) ?: rev_parse("refs/$ref") ?: rev_parse("refs/tags/$ref") ?: rev_parse("refs/heads/$ref");
 }
+
+function version() {
+    return sprintf('gipht version 0.0.0-horse');
+}

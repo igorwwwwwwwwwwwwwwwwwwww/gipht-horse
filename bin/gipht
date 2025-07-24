@@ -12,12 +12,33 @@ require __DIR__.'/../diff.php';
 // TODO: support these global flags if specified after the cmd, e.g. git log --no-color
 [$args_global, $short_global, $long_global, $rest] = argv_opts(
     array_slice($argv, 1),
-    [],
-    ['no-color' => OptionType::OPT_FLAG],
+    ['v' => OptionType::OPT_FLAG, 'h' => OptionType::OPT_FLAG],
+    ['version' => OptionType::OPT_FLAG, 'help' => OptionType::OPT_FLAG, 'no-color' => OptionType::OPT_FLAG],
     true,
 );
 $cmd = array_shift($args_global);
+$version = $long_global['version'] ?? $short_global['v'] ?? false;
+$help = $long_global['help'] ?? $short_global['h'] ?? false;
 $no_color = $long_global['no-color'] ?? false;
+
+if ($version) {
+    echo version() . "\n";
+    exit;
+}
+
+if (!$cmd || $help) {
+    // TODO: enable --help per subcommand
+    echo "usage: gipht [-v | --version] [-h | --help]\n";
+    echo "    <command> [<args>]\n";
+    echo "\n";
+    echo "supported commands:\n";
+    echo "   cat-file\n";
+    echo "   log\n";
+    echo "   rev-parse\n";
+    echo "   version\n";
+    echo "\n";
+    exit;
+}
 
 switch ($cmd) {
     case 'cat-file':
@@ -79,6 +100,10 @@ switch ($cmd) {
             throw new \RuntimeException("ref not found: $ref");
         }
         echo $sha . "\n";
+        break;
+    case 'version':
+        [$args, $short, $long] = argv_opts($rest, [], []);
+        echo version() . "\n";
         break;
     default:
         throw new \RuntimeException("unknown git subcommand: {$argv[1]}");
