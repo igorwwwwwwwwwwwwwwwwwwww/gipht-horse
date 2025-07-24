@@ -74,6 +74,27 @@ function diff_objects($obj_a, $obj_b, $path_prefix = '') {
     return $diffs;
 }
 
+// take a blob or tree and return (recursively) flattened map of blobs
+function diff_maybe_walk_tree($obj, $path_prefix) {
+    switch ($obj['type']) {
+        case 'blob':
+            return [$path_prefix => $obj];
+        case 'tree':
+            $blob_map = [];
+            foreach ($obj['entries'] as $entry) {
+                $nested = git_read_object($entry['sha']);
+                if ($nested['type'] === 'blob') {
+                    $blob_map[$path_prefix . '/' . $entry['name']] = $nested;
+                } else {
+                    $blob_map += diff_maybe_walk_tree($nested, $path_prefix . '/', $entry['name']);
+                }
+            }
+            return $blob_map;
+        default:
+            throw new \InvalidArgumentException("invalid object type {$obj['type']}, must be blob or tree");
+    }
+}
+
 function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
     if (!$obj_a) {
         return [['+', $obj_b['body']]];
@@ -252,27 +273,6 @@ function lcs_group_result($diff_result) {
     }
 
     return $groups;
-}
-
-// take a blob or tree and return (recursively) flattened map of blobs
-function diff_maybe_walk_tree($obj, $path_prefix) {
-    switch ($obj['type']) {
-        case 'blob':
-            return [$path_prefix => $obj];
-        case 'tree':
-            $blob_map = [];
-            foreach ($obj['entries'] as $entry) {
-                $nested = git_read_object($entry['sha']);
-                if ($nested['type'] === 'blob') {
-                    $blob_map[$path_prefix . '/' . $entry['name']] = $nested;
-                } else {
-                    $blob_map += diff_maybe_walk_tree($nested, $path_prefix . '/', $entry['name']);
-                }
-            }
-            return $blob_map;
-        default:
-            throw new \InvalidArgumentException("invalid object type {$obj['type']}, must be blob or tree");
-    }
 }
 
 const ANSI_COLOR_RED    = "\033[31m";
