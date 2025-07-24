@@ -33,6 +33,7 @@ if (!$cmd || $help) {
     echo "\n";
     echo "supported commands:\n";
     echo "   cat-file\n";
+    echo "   diff\n";
     echo "   log\n";
     echo "   rev-parse\n";
     echo "   version\n";
@@ -68,6 +69,49 @@ switch ($cmd) {
                 break;
             default:
                 throw new \RuntimeException("unkown object type: {$object['type']}");
+        }
+        break;
+    case 'diff':
+        // git diff [<options>] [--] [<path>...]
+        // git diff [<options>] --no-index [--] <path> <path>
+        // git diff [<options>] --cached [--merge-base] [<commit>] [--] [<path>...]
+        // git diff [<options>] [--merge-base] <commit> [--] [<path>...]
+        // git diff [<options>] [--merge-base] <commit> <commit> [--] [<path>...]
+        // git diff [<options>] <commit> <commit>...<commit> [--] [<path>...]
+        // git diff [<options>] <commit>..<commit> [--] [<path>...]
+        // git diff [<options>] <commit>...<commit> [--] [<path>...]
+        // git diff [<options>] <blob> <blob>
+        [$args, $short, $long] = argv_opts($rest, [], []);
+
+        $rev1 = array_shift($args);
+        $rev2 = array_shift($args);
+        if (!$rev1 || !$rev2) {
+            throw new \InvalidArgumentException('must provide 2 revs to compare');
+        }
+        $sha1 = rev_parse_all($rev1);
+        if (!$sha1) {
+            throw new \RuntimeException("rev not found: $rev1");
+        }
+        $sha2 = rev_parse_all($rev2);
+        if (!$sha2) {
+            throw new \RuntimeException("rev not found: $rev2");
+        }
+
+        $object1 = git_read_object($sha1);
+        $object2 = git_read_object($sha2);
+
+        if ($object1['type'] === 'commit' && $object2['type'] === 'commit') {
+            $diffs = diff_commits($object1, $object2);
+            foreach ($diffs as $path => $diff) {
+                echo render_diff($path, $diff, $no_color)."\n";
+            }
+        } else if ($object1['type'] === 'blob' && $object2['type'] === 'blob') {
+            $diffs = diff_blobs($object1, $object2);
+            foreach ($diffs as $path => $diff) {
+                echo render_diff($path, $diff, $no_color)."\n";
+            }
+        } else {
+            throw new \InvalidArgumentException('invalid options provided to diff');
         }
         break;
     case 'log':

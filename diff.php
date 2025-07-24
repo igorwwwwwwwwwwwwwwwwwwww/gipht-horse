@@ -97,15 +97,15 @@ function diff_maybe_walk_tree($obj, $path_prefix) {
 
 function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
     if (!$obj_a) {
-        return [['+', $obj_b['body']]];
+        return [['+', trim_trailing_newline($obj_b['body'])]];
     }
 
     if (!$obj_b) {
-        return [['-', $obj_a['body']]];
+        return [['-', trim_trailing_newline($obj_a['body'])]];
     }
 
-    $lines_a = explode("\n", $obj_a['body']);
-    $lines_b = explode("\n", $obj_b['body']);
+    $lines_a = explode("\n", trim_trailing_newline($obj_a['body']));
+    $lines_b = explode("\n", trim_trailing_newline($obj_b['body']));
 
     $i = 0;
     while ($i < sizeof($lines_a) && $i < sizeof($lines_b) && $lines_a[$i] === $lines_b[$i]) {
@@ -347,4 +347,8 @@ function render_diff($path, $diff, $no_color) {
     }
 
     return implode("\n", $rendered);
+}
+
+function trim_trailing_newline($body) {
+    return rtrim($body, "\n");
 }
