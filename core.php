@@ -152,14 +152,14 @@ function git_read_object_data($sha) {
 //   <rev>^@, e.g. HEAD^@
 //   <rev>^!, e.g. HEAD^!
 //   <rev>^-<n>, e.g. HEAD^-, HEAD^-2
-function rev_parse($ref) {
+function rev_parse($rev) {
     // TODO: support short SHA, extend it
-    if (preg_match('#[0-9a-f]{40}#', $ref)) {
-        return $ref;
+    if (preg_match('#[0-9a-f]{40}#', $rev)) {
+        return $rev;
     }
 
     // @ alone is a shortcut for HEAD.
-    if ($ref === '@') {
+    if ($rev === '@') {
         return rev_parse('HEAD');
     }
 
@@ -169,11 +169,11 @@ function rev_parse($ref) {
     // https://git-scm.com/docs/repository-version
     // https://git-scm.com/docs/git-config
     if (is_dir(git_dir_path('reftable'))) {
-        [$found, $hash] = reftable_get($ref);
+        [$found, $hash] = reftable_get($rev);
         return $hash;
     }
 
-    if ($ref === 'HEAD') {
+    if ($rev === 'HEAD') {
         // TODO: check contents of HEAD to avoid infinite loop
         $head = trim(file_get_contents(git_dir_path('HEAD')));
         if (strpos($head, 'ref: ') === 0) {
@@ -182,15 +182,15 @@ function rev_parse($ref) {
         return $head;
     }
 
-    if (strpos($ref, 'refs/') === 0 && file_exists(git_dir_path($ref))) {
-        return trim(file_get_contents(git_dir_path($ref)));
+    if (strpos($rev, 'refs/') === 0 && file_exists(git_dir_path($rev))) {
+        return trim(file_get_contents(git_dir_path($rev)));
     }
 
     if (file_exists(git_dir_path('packed-refs'))) {
         $packed_refs = file_get_contents(git_dir_path('packed-refs'));
         foreach (explode("\n", trim($packed_refs)) as $line) {
             [$sha, $name] = explode(' ', $line, 2);
-            if ($name === $ref) {
+            if ($name === $rev) {
                 return $sha;
             }
         }
@@ -199,9 +199,9 @@ function rev_parse($ref) {
     return null;
 }
 
-function rev_parse_all($ref) {
+function rev_parse_all($rev) {
     // TODO: check if object exists
-    return rev_parse($ref) ?: rev_parse("refs/$ref") ?: rev_parse("refs/tags/$ref") ?: rev_parse("refs/heads/$ref");
+    return rev_parse($rev) ?: rev_parse("refs/$rev") ?: rev_parse("refs/tags/$rev") ?: rev_parse("refs/heads/$rev");
 }
 
 function version() {

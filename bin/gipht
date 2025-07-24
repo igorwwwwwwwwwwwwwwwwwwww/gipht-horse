@@ -44,11 +44,11 @@ switch ($cmd) {
     case 'cat-file':
         [$args, $short, $long] = argv_opts($rest, ['p' => OptionType::OPT_FLAG], []);
 
-        $ref = array_shift($args);
+        $rev = array_shift($args);
         $patch = $short['p'] ?? false;
-        $sha = rev_parse_all($ref);
+        $sha = rev_parse_all($rev);
         if (!$sha) {
-            throw new \RuntimeException("ref not found: $ref");
+            throw new \RuntimeException("rev not found: $rev");
         }
         if (!$patch) {
             throw new \InvalidArgumentException("cat-file requires -p flag");
@@ -73,15 +73,15 @@ switch ($cmd) {
     case 'log':
         [$args, $short, $long] = argv_opts($rest, ['p' => OptionType::OPT_FLAG, 'n' => OptionType::OPT_REQUIRED], []);
 
-        $ref = array_shift($args) ?: 'HEAD';
+        $rev = array_shift($args) ?: 'HEAD';
         $patch = $short['p'] ?? false;
         $limit = $short['n'] ?? INF;
-        $sha = rev_parse_all($ref);
+        $sha = rev_parse_all($rev);
         if (!$sha) {
-            throw new \RuntimeException("ref not found: $ref");
+            throw new \RuntimeException("rev not found: $rev");
         }
         $i = 0;
-        while ($sha && $i++ < $limit) {
+        while ($sha && $i < $limit) {
             if ($i > 1) {
                 echo "\n";
             }
@@ -106,15 +106,16 @@ switch ($cmd) {
                 }
             }
             $sha = $parent_sha;
+            $i++;
         }
         break;
     case 'rev-parse':
         [$args, $short, $long] = argv_opts($rest, [], []);
 
-        $ref = array_shift($args);
-        $sha = rev_parse_all($ref);
+        $rev = array_shift($args);
+        $sha = rev_parse_all($rev);
         if (!$sha) {
-            throw new \RuntimeException("ref not found: $ref");
+            throw new \RuntimeException("rev not found: $rev");
         }
         echo $sha . "\n";
         break;
@@ -123,6 +124,6 @@ switch ($cmd) {
         echo version() . "\n";
         break;
     default:
-        throw new \RuntimeException("unknown git subcommand: {$argv[1]}");
+        throw new \RuntimeException("unknown git subcommand: $cmd");
         break;
 }
