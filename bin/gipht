@@ -9,9 +9,15 @@ require __DIR__.'/../pack.php';
 require __DIR__.'/../reftable.php';
 require __DIR__.'/../diff.php';
 
-[$args, $short, $long, $rest] = argv_opts(array_slice($argv, 1), [], [], true);
-
-$cmd = array_shift($args);
+// TODO: support these global flags if specified after the cmd, e.g. git log --no-color
+[$args_global, $short_global, $long_global, $rest] = argv_opts(
+    array_slice($argv, 1),
+    [],
+    ['no-color' => OPT_FLAG],
+    true,
+);
+$cmd = array_shift($args_global);
+$no_color = isset($long_global['no-color']) ? $long_global['no-color'] : false;
 
 switch ($cmd) {
     case 'cat-file':
@@ -44,7 +50,7 @@ switch ($cmd) {
                 echo "\n";
             }
             $commit = git_read_object($sha);
-            echo sprintf("%s%s %s%s\n", ANSI_COLOR_YELLOW, $commit['type'], $sha, ANSI_COLOR_RESET);
+            echo colorize(sprintf("%s %s\n", $commit['type'], $sha), ANSI_COLOR_YELLOW, $no_color);
             foreach ($commit['headers'] as $k => $v) {
                 echo sprintf("%s: %s\n", $k, $v);
             }
@@ -58,7 +64,7 @@ switch ($cmd) {
                 }
                 $diffs = diff_commits($parent_commit, $commit);
                 foreach ($diffs as $path => $diff) {
-                    echo render_diff($path, $diff)."\n";
+                    echo render_diff($path, $diff, $no_color)."\n";
                 }
             }
             $sha = $parent_sha;

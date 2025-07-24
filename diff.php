@@ -115,7 +115,7 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
     );
     $groups = array_merge(
         $groups,
-        [[' ', array_slice($lines_a, $end_a)]],
+        [[' ', array_slice($lines_a, $end_a+1)]],
     );
 
     $lineno_new = 1;
@@ -151,11 +151,11 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
             if ($first) {
                 $hunks[] = ['@', "@ -$lineno_new_display +$lineno_old_display @@"];
                 $hunks[] = [' ', implode("\n", array_slice($lines, -$context))];
-            } else if (sizeof($lines) > $context) {
-                $hunks[] = [' ', implode("\n", array_slice($lines, 1, $context))];
+            } else if (sizeof($lines) > $context*2) {
+                $hunks[] = [' ', implode("\n", array_slice($lines, 0, $context))];
                 if (!$last) {
                     $hunks[] = ['@', "@ -$lineno_new_display +$lineno_old_display @@"];
-                    $hunks[] = [' ', implode("\n", array_slice($lines, 1, $context))];
+                    $hunks[] = [' ', implode("\n", array_slice($lines, -$context))];
                 }
             } else {
                 $hunks[] = [' ', implode("\n", $lines)];
@@ -235,7 +235,7 @@ function lcs_group_result($diff_result) {
     $group_op = null;
     $group = [];
     foreach ($diff_result as [$op, $line]) {
-        if (!$group) {
+        if (!$group_op) {
             $group_op = $op;
             $group = [$line];
         } else if ($op === $group_op) {
@@ -281,13 +281,21 @@ const ANSI_COLOR_CYAN   = "\033[36m";
 const ANSI_COLOR_YELLOW = "\033[93m";
 const ANSI_COLOR_RESET  = "\033[0m";
 
+function colorize($str, $color, $no_color) {
+    if ($no_color) {
+        return $str;
+    }
+
+    return sprintf('%s%s%s', $color, $str, ANSI_COLOR_RESET);
+}
+
 const OP_TO_ANSI_COLOR = [
     '-' => ANSI_COLOR_RED,
     '+' => ANSI_COLOR_GREEN,
     '@' => ANSI_COLOR_CYAN,
 ];
 
-function render_diff($path, $diff) {
+function render_diff($path, $diff, $no_color) {
     $rendered = [];
 
     $path = ltrim($path, '/');
@@ -299,14 +307,13 @@ function render_diff($path, $diff) {
     foreach ($diff as $hunk) {
         [$op, $body] = $hunk;
 
-        $lines = explode("\n", rtrim($body));
-        $lines = array_map(fn ($line) => "$op$line", $lines);
-        $body = implode("\n", $lines);
-
-        if (isset(OP_TO_ANSI_COLOR[$op])) {
-            $rendered[] = sprintf('%s%s%s', OP_TO_ANSI_COLOR[$op], $body, ANSI_COLOR_RESET);
-        } else {
-            $rendered[] = sprintf('%s', $body);
+        $lines = explode("\n", $body);
+        foreach ($lines as $line) {
+            if (isset(OP_TO_ANSI_COLOR[$op])) {
+                $rendered[] = colorize("$op$line", OP_TO_ANSI_COLOR[$op], $no_color);
+            } else {
+                $rendered[] = "$op$line";
+            }
         }
     }
 
