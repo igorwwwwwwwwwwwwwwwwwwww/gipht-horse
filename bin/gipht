@@ -13,18 +13,18 @@ require __DIR__.'/../diff.php';
 [$args_global, $short_global, $long_global, $rest] = argv_opts(
     array_slice($argv, 1),
     [],
-    ['no-color' => OPT_FLAG],
+    ['no-color' => OptionType::OPT_FLAG],
     true,
 );
 $cmd = array_shift($args_global);
-$no_color = isset($long_global['no-color']) ? $long_global['no-color'] : false;
+$no_color = $long_global['no-color'] ?? false;
 
 switch ($cmd) {
     case 'cat-file':
-        [$args, $short, $long] = argv_opts($rest, ['p' => OPT_FLAG], []);
+        [$args, $short, $long] = argv_opts($rest, ['p' => OptionType::OPT_FLAG], []);
 
         $ref = array_shift($args);
-        $patch = isset($short['p']) ? $short['p'] : false;
+        $patch = $short['p'] ?? false;
         $sha = rev_parse_all($ref);
         if (!$sha) {
             throw new \RuntimeException("ref not found: $ref");
@@ -35,11 +35,11 @@ switch ($cmd) {
         var_dump(git_read_object($sha));
         break;
     case 'log':
-        [$args, $short, $long] = argv_opts($rest, ['p' => OPT_FLAG, 'n' => OPT_REQUIRED], []);
+        [$args, $short, $long] = argv_opts($rest, ['p' => OptionType::OPT_FLAG, 'n' => OptionType::OPT_REQUIRED], []);
 
         $ref = array_shift($args) ?: 'HEAD';
-        $patch = isset($short['p']) ? $short['p'] : false;
-        $limit = isset($short['n']) ? $short['n'] : INF;
+        $patch = $short['p'] ?? false;
+        $limit = $short['n'] ?? INF;
         $sha = rev_parse_all($ref);
         if (!$sha) {
             throw new \RuntimeException("ref not found: $ref");
@@ -56,7 +56,7 @@ switch ($cmd) {
             }
             // TODO: indent after newlines, display whole message
             echo sprintf("\n    %s\n\n", trim($commit['message']));
-            $parent_sha = isset($commit['headers']['parent']) ? $commit['headers']['parent'] : null;
+            $parent_sha = $commit['headers']['parent'] ?? null;
             if ($patch) {
                 $parent_commit = null;
                 if ($parent_sha) {

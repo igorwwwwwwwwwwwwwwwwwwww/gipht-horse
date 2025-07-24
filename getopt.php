@@ -4,8 +4,10 @@ namespace gipht;
 
 // no support for optional value flags
 // TODO: change these to be type specific
-const OPT_REQUIRED  = 0;
-const OPT_FLAG      = 1;
+enum OptionType {
+    case OPT_REQUIRED;
+    case OPT_FLAG;
+}
 
 // TODO: compound short flags, e.g. -am 'commit msg'
 // TODO: enforce short flags to be single char
@@ -38,16 +40,16 @@ function argv_opts($argv, $short_spec, $long_spec, $break_on_first_arg = false) 
             if (!isset($long_spec[$key])) {
                 throw new \InvalidArgumentException("unsupported option $key");
             }
-            if ($long_spec[$key] === OPT_REQUIRED && $val === null) {
+            if ($long_spec[$key] === OptionType::OPT_REQUIRED && $val === null) {
                 $val = array_shift($argv);
             }
             switch ($long_spec[$key]) {
-                case OPT_REQUIRED:
+                case OptionType::OPT_REQUIRED:
                     if ($val === null) {
                         throw new \InvalidArgumentException("expected value for option $key");
                     }
                     break;
-                case OPT_FLAG:
+                case OptionType::OPT_FLAG:
                     if ($val === 'true') {
                         $val = true;
                     } else if ($val === 'false') {
@@ -70,16 +72,16 @@ function argv_opts($argv, $short_spec, $long_spec, $break_on_first_arg = false) 
             if (!isset($short_spec[$key])) {
                 throw new \InvalidArgumentException("unsupported option $key");
             }
-            if ($short_spec[$key] === OPT_REQUIRED && $val === null) {
+            if ($short_spec[$key] === OptionType::OPT_REQUIRED && $val === null) {
                 $val = array_shift($argv);
             }
             switch ($short_spec[$key]) {
-                case OPT_REQUIRED:
+                case OptionType::OPT_REQUIRED:
                     if ($val === null) {
                         throw new \InvalidArgumentException("expected value for option $key");
                     }
                     break;
-                case OPT_FLAG:
+                case OptionType::OPT_FLAG:
                     if ($val === 'true') {
                         $val = true;
                     } else if ($val === 'false') {
