@@ -94,7 +94,7 @@ switch ($cmd) {
             }
             // TODO: indent after newlines, display whole message
             echo sprintf("\n    %s\n\n", trim($commit['message']));
-            $parent_sha = $commit['headers']['parent'] ?? null;
+            $parent_sha = $commit['headers']['parent'][0] ?? null;
             if ($patch) {
                 $parent_commit = null;
                 if ($parent_sha) {
