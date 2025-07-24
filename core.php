@@ -114,10 +114,45 @@ function git_read_object_data($sha) {
     return [true, $type, $length, $body];
 }
 
+// https://git-scm.com/docs/git-rev-parse
+//
+// SPECIFYING REVISIONS
+//   <sha1>, e.g. dae86e1950b1277e545cee180551750029cfe735, dae86e
+//   <describeOutput>, e.g. v1.7.4.2-679-g3bee7fb
+//   <refname>, e.g. master, heads/master, refs/heads/master
+//   @
+//   [<refname>]@{<date>}, e.g. master@{yesterday}, HEAD@{5 minutes ago}
+//   <refname>@{<n>}, e.g. master@{1}
+//   @{<n>}, e.g. @{1}
+//   @{-<n>}, e.g. @{-1}
+//   [<branchname>]@{upstream}, e.g. master@{upstream}, @{u}
+//   [<branchname>]@{push}, e.g. master@{push}, @{push}
+//   <rev>^[<n>], e.g. HEAD^, v1.5.1^0
+//   <rev>~[<n>], e.g. HEAD~, master~3
+//   <rev>^{<type>}, e.g. v0.99.8^{commit}
+//   <rev>^{}, e.g. v0.99.8^{}
+//   <rev>^{/<text>}, e.g. HEAD^{/fix nasty bug}
+//   :/<text>, e.g. :/fix nasty bug
+//   <rev>:<path>, e.g. HEAD:README, master:./README
+//   :[<n>:]<path>, e.g. :0:README, :README
+//
+// SPECIFYING RANGES
+//   <rev>
+//   ^<rev>
+//   <rev1>..<rev2>
+//   <rev1>...<rev2>
+//   <rev>^@, e.g. HEAD^@
+//   <rev>^!, e.g. HEAD^!
+//   <rev>^-<n>, e.g. HEAD^-, HEAD^-2
 function rev_parse($ref) {
     // TODO: support short SHA, extend it
     if (preg_match('#[0-9a-f]{40}#', $ref)) {
         return $ref;
+    }
+
+    // @ alone is a shortcut for HEAD.
+    if ($ref === '@') {
+        return rev_parse('HEAD');
     }
 
     // TODO: read .git/config and check for:
