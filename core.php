@@ -33,7 +33,7 @@ function git_dir_path($path) {
     return git_dir() . '/' . $path;
 }
 
-// TODO: stream content, maybe use stream wrapper
+// https://git-scm.com/book/en/v2/Git-Internals-Git-Objects
 function git_read_object($sha) {
     [$found, $type, $length, $body] = git_read_object_data($sha);
 
@@ -49,9 +49,17 @@ function git_read_object($sha) {
         [$headers_raw, $message] = explode("\n\n", $body, 2);
 
         $headers = [];
-        foreach (explode("\n", $headers_raw) as $line) {
-            [$key, $val] = explode(' ', $line, 2);
-            $headers[$key] = $val;
+
+        $lines = explode("\n", $headers_raw);
+        for ($i = 0; $i < sizeof($lines); $i++) {
+            [$key, $val] = explode(' ', $lines[$i], 2);
+            while (($lines[$i+1][0] ?? null) === ' ') {
+                $val .= "\n" . substr($lines[$i+1], 1);
+                $i++;
+            }
+
+            $headers[$key] ??= [];
+            $headers[$key][] = $val;
         }
 
         return [
@@ -59,7 +67,7 @@ function git_read_object($sha) {
             'length' => $length,
             'headers' => $headers,
             'message' => $message,
-            // 'title' => explode("\n", $message, 2)[0],
+            'raw' => $body,
         ];
     }
 

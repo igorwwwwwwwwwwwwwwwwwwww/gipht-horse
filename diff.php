@@ -3,8 +3,8 @@
 namespace gipht;
 
 function diff_commits($commit_a, $commit_b) {
-    $tree_a = $commit_a ? git_read_object($commit_a['headers']['tree']) : null;
-    $tree_b = $commit_b ? git_read_object($commit_b['headers']['tree']) : null;
+    $tree_a = $commit_a ? git_read_object($commit_a['headers']['tree'][0]) : null;
+    $tree_b = $commit_b ? git_read_object($commit_b['headers']['tree'][0]) : null;
     return diff_trees($tree_a, $tree_b);
 }
 

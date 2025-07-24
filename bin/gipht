@@ -53,7 +53,22 @@ switch ($cmd) {
         if (!$patch) {
             throw new \InvalidArgumentException("cat-file requires -p flag");
         }
-        var_dump(git_read_object($sha));
+        $object = git_read_object($sha);
+        switch ($object['type']) {
+            case 'commit':
+                echo $object['raw'];
+                break;
+            case 'tree':
+                foreach ($object['entries'] as $entry) {
+                    printf("%06d %s %s    %s\n", $entry['mode'], $entry['mode'] === FILE_MODE_BLOB ? 'blob' : 'tree', $entry['sha'], $entry['name']);
+                }
+                break;
+            case 'blob':
+                echo $object['body'];
+                break;
+            default:
+                throw new \RuntimeException("unkown object type: {$object['type']}");
+        }
         break;
     case 'log':
         [$args, $short, $long] = argv_opts($rest, ['p' => OptionType::OPT_FLAG, 'n' => OptionType::OPT_REQUIRED], []);
@@ -72,8 +87,10 @@ switch ($cmd) {
             }
             $commit = git_read_object($sha);
             echo colorize(sprintf("%s %s\n", $commit['type'], $sha), ANSI_COLOR_YELLOW, $no_color);
-            foreach ($commit['headers'] as $k => $v) {
-                echo sprintf("%s: %s\n", $k, $v);
+            foreach ($commit['headers'] as $key => $vals) {
+                foreach ($vals as $val) {
+                    echo sprintf("%s: %s\n", $key, $val);
+                }
             }
             // TODO: indent after newlines, display whole message
             echo sprintf("\n    %s\n\n", trim($commit['message']));
