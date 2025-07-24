@@ -211,6 +211,15 @@ function lcs_table($old, $new) {
     return $table;
 }
 
+// TODO: prefer moving blocks surrounded by whitespace, e.g.
+//   -}
+//   -
+//   -function () {
+//    }
+// should be:
+//   -function () {
+//   -}
+//   -
 function lcs_diff($table, $old, $new) {
     $result = [];
     $new_len = sizeof($new);
