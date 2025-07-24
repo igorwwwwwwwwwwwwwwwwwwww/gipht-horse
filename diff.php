@@ -138,6 +138,7 @@ function diff_blobs($obj_a, $obj_b, $path_prefix = '', $context = 3) {
         $groups,
         [[' ', array_slice($lines_a, $end_a+1)]],
     );
+    $groups = concat_groups($groups);
 
     $lineno_new = 1;
     $lineno_old = 1;
@@ -282,6 +283,25 @@ function lcs_group_result($diff_result) {
     }
 
     return $groups;
+}
+
+// when merging groups (e.g. common prefix and suffix),
+// we may end up with entries of the same op that are adjacent.
+// they should be merged.
+function concat_groups($groups) {
+    $merged = [];
+    for ($i = 0; $i < sizeof($groups); $i++) {
+        if (isset($groups[$i+1]) && $groups[$i+1][0] === $groups[$i][0]) {
+            $merged[] = [
+                $groups[$i][0],
+                array_merge($groups[$i][1], $groups[$i+1][1]),
+            ];
+            $i++;
+        } else {
+            $merged[] = $groups[$i];
+        }
+    }
+    return $merged;
 }
 
 const ANSI_COLOR_RED    = "\033[31m";
