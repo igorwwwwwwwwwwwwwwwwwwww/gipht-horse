@@ -63,41 +63,44 @@ function git_read_object($sha) {
         }
 
         return [
-            'type' => $type,
-            'length' => $length,
-            'headers' => $headers,
-            'message' => $message,
-            'raw' => $body,
+            'type'      => $type,
+            'length'    => $length,
+            'headers'   => $headers,
+            'message'    => $message,
+            'raw'       => $body,
         ];
     }
 
     if ($type === 'tree') {
         $entries = [];
 
-        while ($body) {
-            $stat = substr($body, 0, strpos($body, "\0"));
-            $body = substr($body, strlen($stat)+1);
+        $buf = $body;
+        while ($buf) {
+            $stat = substr($buf, 0, strpos($buf, "\0"));
+            $buf = substr($buf, strlen($stat)+1);
 
             [$mode, $name] = explode(' ', $stat);
 
-            $entry_sha = bin2hex(substr($body, 0, 20));
-            $body = substr($body, 20);
+            $entry_sha = bin2hex(substr($buf, 0, 20));
+            $buf = substr($buf, 20);
 
             $entries[] = ['mode' => $mode, 'name' => $name, 'sha' => $entry_sha];
         }
 
         return [
-            'type' => $type,
-            'length' => $length,
-            'entries' => $entries,
+            'type'      => $type,
+            'length'    => $length,
+            'entries'   => $entries,
+            'raw'       => $body,
         ];
     }
 
     if ($type === 'blob') {
         return [
-            'type' => $type,
-            'length' => $length,
-            'body' => $body,
+            'type'      => $type,
+            'length'    => $length,
+            'body'      => $body,
+            'raw'       => $body,
         ];
     }
 
@@ -120,6 +123,23 @@ function git_read_object_data($sha) {
     [$type, $length] = explode(' ', $header);
 
     return [true, $type, $length, $body];
+}
+
+function git_format_object($object) {
+    switch ($object['type']) {
+        case 'commit':
+            return $object['raw'];
+        case 'tree':
+            $out = '';
+            foreach ($object['entries'] as $entry) {
+                $out .= sprintf("%06d %s %s\t%s\n", $entry['mode'], $entry['mode'] === FILE_MODE_BLOB ? 'blob' : 'tree', $entry['sha'], $entry['name']);
+            }
+            return $out;
+        case 'blob':
+            return $object['body'];
+        default:
+            throw new \RuntimeException("unkown object type: {$object['type']}");
+    }
 }
 
 // https://git-scm.com/docs/git-rev-parse
@@ -189,6 +209,9 @@ function rev_parse($rev) {
     if (file_exists(git_dir_path('packed-refs'))) {
         $packed_refs = file_get_contents(git_dir_path('packed-refs'));
         foreach (explode("\n", trim($packed_refs)) as $line) {
+            if ($line[0] === '#') {
+                continue;
+            }
             [$sha, $name] = explode(' ', $line, 2);
             if ($name === $rev) {
                 return $sha;
@@ -230,6 +253,9 @@ function list_refs() {
     if (file_exists(git_dir_path('packed-refs'))) {
         $packed_refs = file_get_contents(git_dir_path('packed-refs'));
         foreach (explode("\n", trim($packed_refs)) as $line) {
+            if ($line[0] === '#') {
+                continue;
+            }
             [$sha, $name] = explode(' ', $line, 2);
             $refs[] = [
                 'name' => $name,
@@ -257,6 +283,52 @@ function add_ref_obj_types($refs) {
         $refs[$i]['type'] = $type;
     }
     return $refs;
+}
+
+function fsck() {
+    $seen = [];
+    foreach (list_refs() as $ref) {
+        fsck_object($ref['sha'], $seen);
+    }
+}
+
+function fsck_object($sha, &$seen = []) {
+    if ($seen[$sha] ?? null) {
+        return;
+    }
+    $seen[$sha] = true;
+
+    $object = git_read_object($sha);
+    $formatted = $object['raw'];
+    $hashable = sprintf("%s %d\0%s", $object['type'], $object['length'], $formatted);
+    $sha_computed = hash('sha1', $hashable);
+
+    if ($sha !== $sha_computed) {
+        throw new \RuntimeException("sha mismatch for $sha type {$object['type']}");
+    }
+
+    switch ($object['type']) {
+        case 'commit':
+            foreach ($object['headers']['tree'] as $tree) {
+                fsck_object($tree);
+            }
+
+            $parents = $commit['headers']['parent'] ?? null;
+            if ($parents) {
+                foreach ($parents as $parent_sha) {
+                    fsck_object($parent_sha);
+                }
+            }
+            break;
+        case 'tree':
+            foreach ($object['entries'] as $entry) {
+                fsck_object($entry['sha']);
+            }
+            break;
+        case 'blob':
+            // leaf, no recursive traversal needed
+            break;
+    }
 }
 
 function version() {

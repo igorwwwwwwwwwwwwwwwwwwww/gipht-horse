@@ -34,6 +34,8 @@ if (!$cmd || $help) {
     echo "supported commands:\n";
     echo "   cat-file\n";
     echo "   diff\n";
+    echo "   for-each-ref\n";
+    echo "   fsck\n";
     echo "   log\n";
     echo "   rev-parse\n";
     echo "   version\n";
@@ -55,21 +57,7 @@ switch ($cmd) {
             throw new \InvalidArgumentException("cat-file requires -p flag");
         }
         $object = git_read_object($sha);
-        switch ($object['type']) {
-            case 'commit':
-                echo $object['raw'];
-                break;
-            case 'tree':
-                foreach ($object['entries'] as $entry) {
-                    printf("%06d %s %s    %s\n", $entry['mode'], $entry['mode'] === FILE_MODE_BLOB ? 'blob' : 'tree', $entry['sha'], $entry['name']);
-                }
-                break;
-            case 'blob':
-                echo $object['body'];
-                break;
-            default:
-                throw new \RuntimeException("unkown object type: {$object['type']}");
-        }
+        echo git_format_object($object);
         break;
     case 'diff':
         // git diff [<options>] [--] [<path>...]
@@ -126,6 +114,11 @@ switch ($cmd) {
             }
             printf("%s %s\t%s\n", $ref['sha'], $ref['type'], $ref['name']);
         }
+        break;
+    case 'fsck':
+        [$args, $short, $long] = argv_opts($rest, [], []);
+
+        fsck();
         break;
     case 'log':
         [$args, $short, $long] = argv_opts($rest, ['p' => OptionType::OPT_FLAG, 'n' => OptionType::OPT_REQUIRED], []);
