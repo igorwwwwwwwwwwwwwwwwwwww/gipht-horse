@@ -20,16 +20,90 @@ function reftable_varint_decode($buf, $b) {
 function reftable_get($ref) {
     $tables = explode("\n", trim(file_get_contents(git_dir_path('reftable/tables.list'))));
     foreach (array_reverse($tables) as $filename) {
-        [$found, $hash] = reftable_get_from_file($filename, $ref);
-        if ($found) {
-            return [true, $hash];
+        foreach (reftable_scan_file($filename) as $record) {
+            $record_type = array_shift($record);
+            switch ($record_type) {
+                case 0x0:
+                    [$name] = $record;
+                    if ($ref === $name) {
+                        return [true, null];
+                    }
+                    break;
+                case 0x1:
+                    [$name, $hash] = $record;
+                    if ($ref === $name) {
+                        return [true, $hash];
+                    }
+                    break;
+                case 0x2:
+                    [$name, $hash, $hash_peeled] = $record;
+                    if ($ref === $name) {
+                        return [true, $hash_peeled];
+                    }
+                    break;
+                case 0x3:
+                    [$name, $target] = $record;
+                    if ($ref === $name) {
+                        return reftable_get($target);
+                    }
+                    break;
+            }
         }
     }
 
     return [false, null];
 }
 
-function reftable_get_from_file($filename, $ref) {
+function reftable_list() {
+    $refs = [];
+    $seen = [];
+
+    $tables = explode("\n", trim(file_get_contents(git_dir_path('reftable/tables.list'))));
+    foreach (array_reverse($tables) as $filename) {
+        foreach (reftable_scan_file($filename) as $record) {
+            $record_type = array_shift($record);
+            $name = array_shift($record);
+            if ($seen[$name] ?? null) {
+                continue;
+            }
+            $seen[$name] = true;
+
+            switch ($record_type) {
+                case 0x0:
+                    break;
+                case 0x1:
+                    [$hash] = $record;
+                    $refs[] = [
+                        'name' => $name,
+                        'sha'  => $hash,
+                    ];
+                    break;
+                case 0x2:
+                    [$hash, $hash_peeled] = $record;
+                    $refs[] = [
+                        'name' => $name,
+                        'sha'  => $hash_peeled,
+                    ];
+                    break;
+                case 0x3:
+                    [$target] = $record;
+                    [$found, $hash] = reftable_get($target);
+                    if (!$found) {
+                        throw new \RuntimeException("could not find symref target $target");
+                    }
+                    $refs[] = [
+                        'name' => $name,
+                        'sha'  => $hash,
+                    ];
+                    break;
+            }
+        }
+    }
+
+    return $refs;
+}
+
+function reftable_scan_file($filename) {
     // reftable file format
 
     // first_block {
@@ -93,10 +167,7 @@ function reftable_get_from_file($filename, $ref) {
                 // ref block
                 $block = fread($file, $block_len - 4 - $additional_block_offset);
 
-                [$found, $hash] = reftable_scan_ref_block($block, $block_len, $additional_block_offset, $ref);
-                if ($found) {
-                    return [true, $hash];
-                }
+                yield from reftable_scan_ref_block($block, $block_len, $additional_block_offset);
 
                 break;
             case 'i':
@@ -157,11 +228,9 @@ function reftable_get_from_file($filename, $ref) {
         $prev_block_len = $block_len;
         $additional_block_offset = 0;
     }
-
-    return [false, null];
 }
 
-function reftable_scan_ref_block($block, $block_len, $additional_block_offset, $ref) {
+function reftable_scan_ref_block($block, $block_len, $additional_block_offset) {
     // uint24( block_len )
     // ref_record+
     // uint24( restart_offset )+
@@ -198,22 +267,22 @@ function reftable_scan_ref_block($block, $block_len, $additional_block_offset, $
         $name = $prefix . substr($block, $b, $suffix_length);
         $b += $suffix_length;
 
+        if ($name === '') {
+            continue;
+        }
+
         [$update_index_delta, $b] = reftable_varint_decode($block, $b);
         switch ($value_type) {
             case 0x0:
                 // 0x0: deletion; no value data (see transactions, below)
-                if ($name === $ref) {
-                    return [true, null];
-                }
+                yield [$value_type, $name];
                 break;
             case 0x1:
                 // 0x1: one object name; value of the ref
                 $hash = bin2hex(substr($block, $b, 20));
                 $b += 20; // one hash
 
-                if ($name === $ref) {
-                    return [true, $hash];
-                }
+                yield [$value_type, $name, $hash];
                 break;
             case 0x2:
                 // 0x2: two object names; value of the ref, peeled target
@@ -223,9 +292,7 @@ function reftable_scan_ref_block($block, $block_len, $additional_block_offset, $
                 $hash_peeled = bin2hex(substr($block, $b, 20));
                 $b += 20;
 
-                if ($name === $ref) {
-                    return [true, $hash_peeled];
-                }
+                yield [$value_type, $name, $hash, $hash_peeled];
                 break;
             case 0x3:
                 // 0x3: symbolic reference: varint( target_len ) target
@@ -233,14 +300,10 @@ function reftable_scan_ref_block($block, $block_len, $additional_block_offset, $
                 $target = substr($block, $b, $target_len);
                 $b += $target_len;
 
-                if ($name === $ref) {
-                    return reftable_get($target);
-                }
+                yield [$value_type, $name, $target];
                 break;
         }
 
         $prev = $name;
     }
-
-    return [false, null];
 }

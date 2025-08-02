@@ -204,6 +204,61 @@ function rev_parse_all($rev) {
     return rev_parse($rev) ?: rev_parse("refs/$rev") ?: rev_parse("refs/tags/$rev") ?: rev_parse("refs/heads/$rev");
 }
 
+function list_refs() {
+    if (is_dir(git_dir_path('reftable'))) {
+        return add_ref_obj_types(reftable_list());
+    }
+
+    $refs = [];
+    $seen = [];
+
+    $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(git_dir_path('refs')));
+    foreach ($it as $file) {
+        if ($file->isDir()) {
+            continue;
+        }
+        $name = substr($file->getPath(), strlen(git_dir_path(''))) . '/' . $file->getFilename();
+        $sha = trim(file_get_contents($file));
+
+        $seen[$name] = true;
+        $refs[] = [
+            'name' => $name,
+            'sha'  => $sha,
+        ];
+    }
+
+    if (file_exists(git_dir_path('packed-refs'))) {
+        $packed_refs = file_get_contents(git_dir_path('packed-refs'));
+        foreach (explode("\n", trim($packed_refs)) as $line) {
+            [$sha, $name] = explode(' ', $line, 2);
+            $refs[] = [
+                'name' => $name,
+                'sha'  => $sha,
+            ];
+        }
+    }
+
+    return add_ref_obj_types($refs);
+}
+
+// TODO: optimize this, perhaps we can implement a mode in
+//       git_read_object_data that does not read the body, just the type.
+//       also, direct seeking in the pack file.
+function add_ref_obj_types($refs) {
+    foreach ($refs as $i => $ref) {
+        $sha = $ref['sha'];
+        [$found, $type, $length, $body] = git_read_object_data($sha);
+        if (!$found) {
+            [$found, $type, $length, $body] = git_read_object_data_from_pack($sha);
+        }
+        if (!$found) {
+            throw new \RuntimeException("object not found: $sha");
+        }
+        $refs[$i]['type'] = $type;
+    }
+    return $refs;
+}
+
 function version() {
     return sprintf('gipht version 0.0.0-horse');
 }

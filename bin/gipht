@@ -114,6 +114,19 @@ switch ($cmd) {
             throw new \InvalidArgumentException('invalid options provided to diff');
         }
         break;
+    case 'for-each-ref':
+        [$args, $short, $long] = argv_opts($rest, [], []);
+
+        $refs = list_refs();
+        usort($refs, fn ($a, $b) => $a['name'] <=> $b['name']);
+        foreach ($refs as $ref) {
+            if ($ref['name'] === 'HEAD') {
+                // unsure why we need to skip this
+                continue;
+            }
+            printf("%s %s\t%s\n", $ref['sha'], $ref['type'], $ref['name']);
+        }
+        break;
     case 'log':
         [$args, $short, $long] = argv_opts($rest, ['p' => OptionType::OPT_FLAG, 'n' => OptionType::OPT_REQUIRED], []);
 
